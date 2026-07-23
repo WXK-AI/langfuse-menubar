@@ -3,15 +3,17 @@ import Foundation
 /// Flexible decoding for Metrics API v2 responses.
 /// Typical shape: `{"data":[{"sum_totalCost":"1.42","providedModelName":"gpt-4o"}]}`
 /// Numeric fields often arrive as strings; dimension values are strings (or rarely numbers).
+/// `data` is required by the OpenAPI contract (may be an empty array).
 struct MetricsResponse: Decodable, Equatable, Sendable {
-    let data: [MetricsDataRow]?
+    let data: [MetricsDataRow]
 
     struct MetricsDataRow: Decodable, Equatable, Sendable {
         private let storage: [String: FlexibleValue]
 
         init(from decoder: Decoder) throws {
             let container = try decoder.singleValueContainer()
-            storage = (try? container.decode([String: FlexibleValue].self)) ?? [:]
+            // Rows must be JSON objects of FlexibleValues — never silently empty.
+            storage = try container.decode([String: FlexibleValue].self)
         }
 
         init(storage: [String: FlexibleValue]) {
@@ -35,12 +37,12 @@ struct MetricsResponse: Decodable, Equatable, Sendable {
 
     /// First row's sum_totalCost, or nil if missing/empty.
     var firstSumTotalCost: Double? {
-        guard let rows = data, let first = rows.first else { return nil }
+        guard let first = data.first else { return nil }
         return first.sumTotalCost
     }
 
     var firstRow: MetricsDataRow? {
-        data?.first
+        data.first
     }
 }
 
@@ -107,8 +109,13 @@ struct FlexibleValue: Decodable, Equatable, Sendable {
             rawDouble = nil
             return
         }
-        rawDouble = nil
-        rawString = nil
+        throw DecodingError.typeMismatch(
+            FlexibleValue.self,
+            DecodingError.Context(
+                codingPath: decoder.codingPath,
+                debugDescription: "Expected null, number, or string for metrics value."
+            )
+        )
     }
 }
 

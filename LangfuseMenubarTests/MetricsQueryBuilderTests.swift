@@ -80,7 +80,7 @@ final class MetricsQueryBuilderTests: XCTestCase {
         XCTAssertEqual(query.orderBy.count, 1)
         XCTAssertEqual(query.orderBy[0].field, "sum_totalCost")
         XCTAssertEqual(query.orderBy[0].direction, "desc")
-        XCTAssertEqual(query.config.row_limit, 3)
+        XCTAssertEqual(query.config.row_limit, 10)
 
         let json = try MetricsQueryBuilder.encodeToJSONString(query)
         let object = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
@@ -90,7 +90,7 @@ final class MetricsQueryBuilderTests: XCTestCase {
         XCTAssertEqual(orderBy?.first?["field"] as? String, "sum_totalCost")
         XCTAssertEqual(orderBy?.first?["direction"] as? String, "desc")
         let config = object?["config"] as? [String: Any]
-        XCTAssertEqual(config?["row_limit"] as? Int, 3)
+        XCTAssertEqual(config?["row_limit"] as? Int, 10)
     }
 
     func testCountByLevelQueryStructureAndJSON() throws {

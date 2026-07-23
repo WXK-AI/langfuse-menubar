@@ -67,7 +67,8 @@ enum MetricsQueryBuilder {
         )
     }
 
-    /// Top models by cost (providedModelName dimension, ordered desc, limit 3).
+    /// Top models by cost (providedModelName dimension, ordered desc).
+    /// Fetches up to 10 rows; assembler filters missing costs and caps display at 3.
     static func costByModelQuery(from: Date, to: Date) -> Query {
         Query(
             view: "observations",
@@ -77,7 +78,7 @@ enum MetricsQueryBuilder {
             fromTimestamp: DateRangeCalculator.iso8601UTCString(from: from),
             toTimestamp: DateRangeCalculator.iso8601UTCString(from: to),
             orderBy: [OrderBy(field: "sum_totalCost", direction: "desc")],
-            config: Config(row_limit: 3)
+            config: Config(row_limit: 10)
         )
     }
 

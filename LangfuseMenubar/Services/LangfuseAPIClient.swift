@@ -11,6 +11,11 @@ protocol LangfuseAPIClienting: Sendable {
 }
 
 struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
+    /// Timeout for required (totals) metrics requests.
+    static let primaryTimeout: TimeInterval = 30
+    /// Shorter timeout for best-effort secondary queries (models, levels).
+    static let optionalTimeout: TimeInterval = 8
+
     private let urlSession: URLSession
 
     init(urlSession: URLSession = .shared) {
@@ -47,33 +52,60 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
             MetricsQueryBuilder.countByLevelQuery(from: bounds.start, to: bounds.end)
         )
 
-        // Two primary requests + one best-effort level query.
-        async let totalsData = performMetricsRequest(
-            metricsURL: metricsURL,
-            queryJSON: totalsQuery,
-            publicKey: publicKey,
-            secretKey: secretKey
-        )
-        async let modelsData = performMetricsRequest(
+        // Models + levels are best-effort (shorter timeout); failure → nil → empty/partial pack.
+        async let modelsDataOptional: Data? = try? await performMetricsRequest(
             metricsURL: metricsURL,
             queryJSON: modelsQuery,
             publicKey: publicKey,
-            secretKey: secretKey
+            secretKey: secretKey,
+            timeout: Self.optionalTimeout
         )
-        // Level dimension may 400 on some deployments — non-fatal (`try?` → nil).
         async let levelsDataOptional: Data? = try? await performMetricsRequest(
             metricsURL: metricsURL,
             queryJSON: levelsQuery,
             publicKey: publicKey,
-            secretKey: secretKey
+            secretKey: secretKey,
+            timeout: Self.optionalTimeout
         )
 
-        let tData = try await totalsData
-        let mData = try await modelsData
+        // Totals are required. On 400 from multi-metric (older self-hosted), fall back once
+        // to cost-only so the menubar cost still works.
+        let totals: MetricsResponse
+        do {
+            let tData = try await performMetricsRequest(
+                metricsURL: metricsURL,
+                queryJSON: totalsQuery,
+                publicKey: publicKey,
+                secretKey: secretKey,
+                timeout: Self.primaryTimeout
+            )
+            totals = try MetricsResponseDecoder.decode(tData)
+        } catch {
+            let mapped = AppError.map(error)
+            guard case .httpStatus(400, _) = mapped else { throw mapped }
+            let costOnlyQuery = try MetricsQueryBuilder.encodeToJSONString(
+                MetricsQueryBuilder.todayCostQuery(from: bounds.start, to: bounds.end)
+            )
+            let costData = try await performMetricsRequest(
+                metricsURL: metricsURL,
+                queryJSON: costOnlyQuery,
+                publicKey: publicKey,
+                secretKey: secretKey,
+                timeout: Self.primaryTimeout
+            )
+            totals = try MetricsResponseDecoder.decode(costData)
+        }
+
+        let mData = await modelsDataOptional
         let lData = await levelsDataOptional
 
-        let totals = try MetricsResponseDecoder.decode(tData)
-        let models = try MetricsResponseDecoder.decode(mData)
+        let models: MetricsResponse?
+        if let mData {
+            models = try? MetricsResponseDecoder.decode(mData)
+        } else {
+            models = nil
+        }
+
         let levels: MetricsResponse?
         if let lData {
             levels = try? MetricsResponseDecoder.decode(lData)
@@ -90,7 +122,8 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
         metricsURL: URL,
         queryJSON: String,
         publicKey: String,
-        secretKey: String
+        secretKey: String,
+        timeout: TimeInterval = LangfuseAPIClient.primaryTimeout
     ) async throws -> Data {
         var components = URLComponents(url: metricsURL, resolvingAgainstBaseURL: false)
         components?.queryItems = [URLQueryItem(name: "query", value: queryJSON)]
@@ -100,7 +133,7 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
 
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
-        request.timeoutInterval = 30
+        request.timeoutInterval = timeout
         BasicAuthHeader.apply(to: &request, publicKey: publicKey, secretKey: secretKey)
 
         let data: Data

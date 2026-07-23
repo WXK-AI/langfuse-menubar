@@ -84,7 +84,7 @@ Point the host URL at your instance base URL. The app appends `/api/public/v2/me
 | State | `AppModel` — refresh lifecycle, stale snapshot, test connection, display helpers |
 | Views | Menu bar label, popover dashboard, settings, onboarding |
 
-Refresh fires three Metrics API queries (totals + top models required; count-by-level best-effort). A level-query failure leaves Errors as `—` without failing the whole refresh.
+Refresh fires three Metrics API queries (totals required; top models and count-by-level best-effort with shorter timeouts). Optional-query failures leave Top models empty and/or Errors as `—` without failing the whole refresh. If the multi-metric totals query returns HTTP 400 (older self-hosted), the client falls back once to a cost-only query.
 
 ## License
 

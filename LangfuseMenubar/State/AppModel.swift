@@ -41,7 +41,8 @@ final class AppModel: ObservableObject {
     private let api: LangfuseAPIClienting
     private var refreshTask: Task<Void, Never>?
     private var timerTask: Task<Void, Never>?
-    private var isRefreshInFlight = false
+    /// Bumped on each refresh start and connection save so stale in-flight work cannot apply.
+    private var refreshGeneration: UInt64 = 0
 
     init(
         settings: SettingsStore = SettingsStore(),
@@ -145,7 +146,7 @@ final class AppModel: ObservableObject {
         hasCompletedOnboarding = true
         testConnectionMessage = "Saved."
         restartTimer()
-        refresh()
+        invalidateAndRefresh()
     }
 
     // MARK: - Test connection
@@ -183,14 +184,26 @@ final class AppModel: ObservableObject {
 
     // MARK: - Refresh
 
+    /// Cancel any in-flight refresh, bump generation so stale results are ignored, then refresh.
+    func invalidateAndRefresh() {
+        // refresh() cancels + bumps generation; clear handle so a new Task is always installed.
+        refreshTask?.cancel()
+        refreshTask = nil
+        refresh()
+    }
+
     func refresh() {
-        guard !isRefreshInFlight else { return }
+        // Always cancel previous work and bump generation first so stale results cannot apply,
+        // even if this call bails out on missing credentials.
+        refreshTask?.cancel()
+        refreshGeneration &+= 1
+        let generation = refreshGeneration
+
         guard let secret = secretKeyFromKeychain(), connection.hasCredentialsShape else {
             status = .error(AppError.missingCredentials.errorDescription ?? "Missing credentials")
             return
         }
 
-        isRefreshInFlight = true
         status = .loading
         lastErrorMessage = nil
 
@@ -198,7 +211,6 @@ final class AppModel: ObservableObject {
         let publicKey = connection.publicKey
         let hostForSnapshot = host
 
-        refreshTask?.cancel()
         refreshTask = Task { [weak self] in
             guard let self else { return }
             do {
@@ -208,11 +220,8 @@ final class AppModel: ObservableObject {
                     secretKey: secret,
                     now: Date()
                 )
-                guard !Task.isCancelled else {
-                    await MainActor.run { self.finishRefreshCancelled() }
-                    return
-                }
                 await MainActor.run {
+                    guard generation == self.refreshGeneration else { return }
                     self.snapshot = UsageSnapshot(
                         metrics: metrics,
                         refreshedAt: Date(),
@@ -221,29 +230,27 @@ final class AppModel: ObservableObject {
                     self.isStale = false
                     self.status = .ok
                     self.lastErrorMessage = nil
-                    self.isRefreshInFlight = false
                 }
             } catch {
                 let mapped = AppError.map(error)
-                if case .cancelled = mapped {
-                    await MainActor.run { self.finishRefreshCancelled() }
-                    return
-                }
                 await MainActor.run {
+                    guard generation == self.refreshGeneration else { return }
+                    if case .cancelled = mapped {
+                        self.finishRefreshCancelled()
+                        return
+                    }
                     // Keep last successful snapshot; mark stale.
                     if self.snapshot.refreshedAt != .distantPast {
                         self.isStale = true
                     }
                     self.status = .error(mapped.errorDescription ?? "Refresh failed")
                     self.lastErrorMessage = mapped.errorDescription
-                    self.isRefreshInFlight = false
                 }
             }
         }
     }
 
     private func finishRefreshCancelled() {
-        isRefreshInFlight = false
         if case .loading = status {
             status = snapshot.refreshedAt == .distantPast ? .idle : (isStale ? .error(lastErrorMessage ?? "Stale") : .ok)
         }
@@ -294,6 +301,7 @@ final class AppModel: ObservableObject {
     }
 
     func quit() {
+        refreshGeneration &+= 1
         refreshTask?.cancel()
         timerTask?.cancel()
         NSApp.terminate(nil)

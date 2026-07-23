@@ -37,6 +37,12 @@ final class DailyMetricsMappingTests: XCTestCase {
         XCTAssertEqual(metrics.totalCost!, 0.5, accuracy: 0.0001)
     }
 
+    func testNilModelsYieldsEmptyTopModels() throws {
+        let totals = try MetricsResponseDecoder.decode(Data(#"{"data":[{"sum_totalCost":"1"}]}"#.utf8))
+        let metrics = DailyMetricsAssembler.assemble(totals: totals, models: nil, levels: nil)
+        XCTAssertTrue(metrics.topModels.isEmpty)
+    }
+
     func testEmptyLevelsYieldsZeroErrors() throws {
         let totalsJSON = #"{"data":[{"sum_totalCost":"0.1"}]}"#
         let levelsJSON = #"{"data":[{"level":"DEFAULT","count_count":"5"}]}"#
@@ -58,13 +64,18 @@ final class DailyMetricsMappingTests: XCTestCase {
         XCTAssertNil(metrics.p95LatencyMs)
     }
 
-    func testTopModelsCapsAtThreeAndSkipsBlankNames() throws {
+    func testTopModelsSkipsMissingCostUsesUnknownNameCapsAtThreeAndSorts() throws {
         let totals = try MetricsResponseDecoder.decode(Data(#"{"data":[{}]}"#.utf8))
-        let modelsJSON = #"{"data":[{"providedModelName":"","sum_totalCost":"9"},{"providedModelName":"a","sum_totalCost":"1"},{"providedModelName":"b","sum_totalCost":"2"},{"providedModelName":"c","sum_totalCost":"3"},{"providedModelName":"d","sum_totalCost":"4"}]}"#
+        // Unordered costs; blank name with cost → Unknown; missing cost skipped; cap 3 after filter.
+        let modelsJSON = #"{"data":[{"providedModelName":"","sum_totalCost":"9"},{"providedModelName":"a","sum_totalCost":"1"},{"providedModelName":"missing"},{"providedModelName":"b","sum_totalCost":"2"},{"providedModelName":"c","sum_totalCost":"3"},{"providedModelName":"d","sum_totalCost":"4"}]}"#
         let models = try MetricsResponseDecoder.decode(Data(modelsJSON.utf8))
 
         let metrics = DailyMetricsAssembler.assemble(totals: totals, models: models, levels: nil)
-        XCTAssertEqual(metrics.topModels.map(\.name), ["a", "b", "c"])
+        // Sorted desc by cost: Unknown(9), d(4), c(3) — a/b dropped by cap.
+        XCTAssertEqual(metrics.topModels.map(\.name), ["Unknown", "d", "c"])
+        XCTAssertEqual(metrics.topModels[0].cost, 9, accuracy: 0.0001)
+        XCTAssertEqual(metrics.topModels[1].cost, 4, accuracy: 0.0001)
+        XCTAssertEqual(metrics.topModels[2].cost, 3, accuracy: 0.0001)
     }
 
     func testUsageSnapshotTodayCostConvenience() {
