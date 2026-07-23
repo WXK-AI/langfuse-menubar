@@ -433,6 +433,15 @@ final class AppModel: ObservableObject {
                     self.status = .ok
                     self.lastErrorMessage = nil
                 }
+
+                // Best-effort companion: latest activity on the same totals cadence.
+                // Failure must not invalidate metrics already applied above.
+                await self.applyLatestActivityBestEffort(
+                    host: host,
+                    publicKey: publicKey,
+                    secretKey: secret,
+                    generation: generation
+                )
             } catch {
                 let mapped = AppError.map(error)
                 await MainActor.run {
@@ -459,6 +468,50 @@ final class AppModel: ObservableObject {
                     self.status = .error(mapped.errorDescription ?? "Refresh failed")
                     self.lastErrorMessage = mapped.errorDescription
                 }
+            }
+        }
+    }
+
+    /// Fetch latest observation activity; never clears metrics. On 429, pause auto-refresh.
+    private func applyLatestActivityBestEffort(
+        host: String,
+        publicKey: String,
+        secretKey: String,
+        generation: UInt64
+    ) async {
+        do {
+            let activityAt = try await api.fetchLatestActivity(
+                host: host,
+                publicKey: publicKey,
+                secretKey: secretKey
+            )
+            await MainActor.run {
+                guard generation == self.refreshGeneration else { return }
+                guard let activityAt else { return }
+                var next = self.snapshot
+                next.lastActivityAt = activityAt
+                next.lastActivityRefreshedAt = Date()
+                self.snapshot = next
+            }
+        } catch {
+            let mapped = AppError.map(error)
+            await MainActor.run {
+                guard generation == self.refreshGeneration else { return }
+                if case .cancelled = mapped {
+                    return
+                }
+                if case .rateLimited(let retryAfter) = mapped {
+                    let until = retryAfter ?? Date().addingTimeInterval(RetryAfterParser.defaultPause)
+                    self.rateLimitedUntil = until
+                    // Metrics already applied; keep them and pause further automatic refreshes.
+                    if self.snapshot.refreshedAt != .distantPast {
+                        self.isStale = true
+                    }
+                    self.status = .rateLimited(until: until)
+                    self.lastErrorMessage = ConnectionStatus.rateLimited(until: until).label
+                    return
+                }
+                // Soft-fail: keep previous lastActivityAt; leave status .ok from metrics.
             }
         }
     }
@@ -656,6 +709,16 @@ final class AppModel: ObservableObject {
         }
         let absolute = Formatters.formatAbsoluteTime(snapshot.refreshedAt)
         let relative = Formatters.formatRelativeRefresh(snapshot.refreshedAt)
+        return "\(absolute) (\(relative))"
+    }
+
+    /// Latest Langfuse observation activity (separate from local refresh time).
+    var lastActivityDisplay: String {
+        guard let activity = snapshot.lastActivityAt else {
+            return "—"
+        }
+        let absolute = Formatters.formatAbsoluteTime(activity)
+        let relative = Formatters.formatRelativeRefresh(activity)
         return "\(absolute) (\(relative))"
     }
 }

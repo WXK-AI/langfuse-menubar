@@ -59,6 +59,11 @@ enum HostURLNormalizer {
         safeAppend(host: host, pathComponents: ["api", "public", "v2", "metrics"])
     }
 
+    /// `{host}/api/public/v2/observations` with safe path join.
+    static func observationsURL(host: URL) -> URL {
+        safeAppend(host: host, pathComponents: ["api", "public", "v2", "observations"])
+    }
+
     static func safeAppend(host: URL, pathComponents: [String]) -> URL {
         var base = host.absoluteString
         while base.hasSuffix("/") {

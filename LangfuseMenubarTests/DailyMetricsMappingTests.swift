@@ -242,4 +242,28 @@ final class DailyMetricsMappingTests: XCTestCase {
         XCTAssertEqual(snapshot.metrics.totalCost!, 3, accuracy: 0.0001)
         XCTAssertEqual(snapshot.hostString, "https://b.test")
     }
+
+    func testMergePreservesLastActivity() {
+        let activity = Date(timeIntervalSince1970: 42)
+        let activityRefresh = Date(timeIntervalSince1970: 43)
+        let previous = DailyMetrics(
+            totalCost: 1,
+            totalsRefreshedAt: Date(timeIntervalSince1970: 10),
+            lastActivityAt: activity,
+            lastActivityRefreshedAt: activityRefresh
+        )
+        let fetched = DailyMetrics(
+            totalCost: 9,
+            totalsRefreshedAt: Date(timeIntervalSince1970: 200)
+        )
+        let merged = DailyMetricsAssembler.merge(
+            previous: previous,
+            fetched: fetched,
+            includeBreakdown: false,
+            at: Date(timeIntervalSince1970: 200)
+        )
+        XCTAssertEqual(merged.totalCost!, 9, accuracy: 0.0001)
+        XCTAssertEqual(merged.lastActivityAt, activity)
+        XCTAssertEqual(merged.lastActivityRefreshedAt, activityRefresh)
+    }
 }

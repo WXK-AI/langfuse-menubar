@@ -13,6 +13,10 @@ struct DailyMetrics: Equatable, Sendable {
     var totalsRefreshedAt: Date
     /// When breakdown fields (topModels + errorCount) were last successfully refreshed.
     var breakdownRefreshedAt: Date?
+    /// Most recent observation `startTime` from Observations API v2 (core fields only).
+    var lastActivityAt: Date?
+    /// When last-activity was last successfully refreshed (even if value unchanged).
+    var lastActivityRefreshedAt: Date?
 
     /// Transient fetch metadata: models secondary query decoded (nil = not attempted).
     /// Not meaningful in stored snapshots after merge.
@@ -30,6 +34,8 @@ struct DailyMetrics: Equatable, Sendable {
         topModels: [ModelCost] = [],
         totalsRefreshedAt: Date = Date(),
         breakdownRefreshedAt: Date? = nil,
+        lastActivityAt: Date? = nil,
+        lastActivityRefreshedAt: Date? = nil,
         modelsQuerySucceeded: Bool? = nil,
         levelsQuerySucceeded: Bool? = nil
     ) {
@@ -42,6 +48,8 @@ struct DailyMetrics: Equatable, Sendable {
         self.topModels = topModels
         self.totalsRefreshedAt = totalsRefreshedAt
         self.breakdownRefreshedAt = breakdownRefreshedAt
+        self.lastActivityAt = lastActivityAt
+        self.lastActivityRefreshedAt = lastActivityRefreshedAt
         self.modelsQuerySucceeded = modelsQuerySucceeded
         self.levelsQuerySucceeded = levelsQuerySucceeded
     }

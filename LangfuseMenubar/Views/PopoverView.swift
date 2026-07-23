@@ -142,6 +142,7 @@ struct PopoverView: View {
                 .padding(.top, 2)
             }
 
+            metricRow(title: "Last activity", value: model.lastActivityDisplay, emphasized: false)
             metricRow(title: "Last refresh", value: model.lastRefreshDisplay, emphasized: false)
         }
     }

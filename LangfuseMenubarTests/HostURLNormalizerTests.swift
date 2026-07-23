@@ -43,4 +43,22 @@ final class HostURLNormalizerTests: XCTestCase {
         let metrics = HostURLNormalizer.metricsURL(host: host)
         XCTAssertEqual(metrics.absoluteString, "https://example.com/langfuse/api/public/v2/metrics")
     }
+
+    func testObservationsURLJoin() throws {
+        let host = try HostURLNormalizer.normalize("https://us.cloud.langfuse.com/")
+        let observations = HostURLNormalizer.observationsURL(host: host)
+        XCTAssertEqual(
+            observations.absoluteString,
+            "https://us.cloud.langfuse.com/api/public/v2/observations"
+        )
+    }
+
+    func testObservationsURLWithBasePath() throws {
+        let host = try HostURLNormalizer.normalize("https://example.com/langfuse")
+        let observations = HostURLNormalizer.observationsURL(host: host)
+        XCTAssertEqual(
+            observations.absoluteString,
+            "https://example.com/langfuse/api/public/v2/observations"
+        )
+    }
 }

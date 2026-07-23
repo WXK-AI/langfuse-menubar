@@ -24,6 +24,13 @@ protocol LangfuseAPIClienting: Sendable {
         now: Date,
         options: MetricsFetchOptions
     ) async throws -> DailyMetrics
+    /// Best-effort latest observation activity (`startTime`). Throws on 429; other failures may throw
+    /// and callers should swallow non-rate-limit errors without invalidating metrics.
+    func fetchLatestActivity(
+        host: String,
+        publicKey: String,
+        secretKey: String
+    ) async throws -> Date?
 }
 
 extension LangfuseAPIClienting {
@@ -47,7 +54,7 @@ extension LangfuseAPIClienting {
 struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
     /// Timeout for required (totals) metrics requests.
     static let primaryTimeout: TimeInterval = 30
-    /// Shorter timeout for best-effort secondary queries (models, levels).
+    /// Shorter timeout for best-effort secondary queries (models, levels, latest activity).
     static let optionalTimeout: TimeInterval = 8
 
     private let urlSession: URLSession
@@ -85,9 +92,8 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
         // Totals first so a 429/error does not spend breakdown quota.
         let totals: MetricsResponse
         do {
-            let tData = try await performMetricsRequest(
-                metricsURL: metricsURL,
-                queryJSON: totalsQuery,
+            let tData = try await performAuthenticatedGET(
+                url: try metricsURLWithQuery(metricsURL, queryJSON: totalsQuery),
                 publicKey: publicKey,
                 secretKey: secretKey,
                 timeout: Self.primaryTimeout
@@ -100,9 +106,8 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
             let costOnlyQuery = try MetricsQueryBuilder.encodeToJSONString(
                 MetricsQueryBuilder.todayCostQuery(from: bounds.start, to: bounds.end)
             )
-            let costData = try await performMetricsRequest(
-                metricsURL: metricsURL,
-                queryJSON: costOnlyQuery,
+            let costData = try await performAuthenticatedGET(
+                url: try metricsURLWithQuery(metricsURL, queryJSON: costOnlyQuery),
                 publicKey: publicKey,
                 secretKey: secretKey,
                 timeout: Self.primaryTimeout
@@ -121,16 +126,14 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
             let levelsQuery = try MetricsQueryBuilder.encodeToJSONString(
                 MetricsQueryBuilder.countByLevelQuery(from: bounds.start, to: bounds.end)
             )
-            async let modelsDataOptional: Data? = try? await performMetricsRequest(
-                metricsURL: metricsURL,
-                queryJSON: modelsQuery,
+            async let modelsDataOptional: Data? = try? await performAuthenticatedGET(
+                url: try metricsURLWithQuery(metricsURL, queryJSON: modelsQuery),
                 publicKey: publicKey,
                 secretKey: secretKey,
                 timeout: Self.optionalTimeout
             )
-            async let levelsDataOptional: Data? = try? await performMetricsRequest(
-                metricsURL: metricsURL,
-                queryJSON: levelsQuery,
+            async let levelsDataOptional: Data? = try? await performAuthenticatedGET(
+                url: try metricsURLWithQuery(metricsURL, queryJSON: levelsQuery),
                 publicKey: publicKey,
                 secretKey: secretKey,
                 timeout: Self.optionalTimeout
@@ -161,21 +164,52 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
         )
     }
 
+    /// Latest observation activity via Observations API v2: `fields=core&limit=1` only.
+    /// Returns the first observation's `startTime`, or `nil` when the list is empty.
+    /// Throws on HTTP errors including 429 (caller applies rate-limit pause). Soft-callers may swallow non-429.
+    func fetchLatestActivity(
+        host: String,
+        publicKey: String,
+        secretKey: String
+    ) async throws -> Date? {
+        let baseURL = try HostURLNormalizer.normalize(host)
+        let observationsURL = HostURLNormalizer.observationsURL(host: baseURL)
+        var components = URLComponents(url: observationsURL, resolvingAgainstBaseURL: false)
+        // Hard privacy rule: fields must be exactly "core"; limit must be 1.
+        components?.queryItems = [
+            URLQueryItem(name: "fields", value: "core"),
+            URLQueryItem(name: "limit", value: "1"),
+        ]
+        guard let url = components?.url else {
+            throw AppError.invalidHost("Could not build observations URL.")
+        }
+
+        let data = try await performAuthenticatedGET(
+            url: url,
+            publicKey: publicKey,
+            secretKey: secretKey,
+            timeout: Self.optionalTimeout
+        )
+        return try ObservationsResponseDecoder.latestActivity(from: data)
+    }
+
     // MARK: - HTTP
 
-    private func performMetricsRequest(
-        metricsURL: URL,
-        queryJSON: String,
-        publicKey: String,
-        secretKey: String,
-        timeout: TimeInterval = LangfuseAPIClient.primaryTimeout
-    ) async throws -> Data {
+    private func metricsURLWithQuery(_ metricsURL: URL, queryJSON: String) throws -> URL {
         var components = URLComponents(url: metricsURL, resolvingAgainstBaseURL: false)
         components?.queryItems = [URLQueryItem(name: "query", value: queryJSON)]
         guard let url = components?.url else {
             throw AppError.invalidHost("Could not build metrics URL with query.")
         }
+        return url
+    }
 
+    private func performAuthenticatedGET(
+        url: URL,
+        publicKey: String,
+        secretKey: String,
+        timeout: TimeInterval = LangfuseAPIClient.primaryTimeout
+    ) async throws -> Data {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.timeoutInterval = timeout

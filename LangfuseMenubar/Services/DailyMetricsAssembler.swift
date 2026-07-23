@@ -74,6 +74,7 @@ enum DailyMetricsAssembler {
     /// - Totals always replace.
     /// - When `includeBreakdown` is false, prior topModels/errorCount/breakdownRefreshedAt are kept.
     /// - When true: replace topModels only if models succeeded; errorCount only if levels succeeded.
+    /// - `lastActivityAt` / `lastActivityRefreshedAt` are never overwritten here (updated separately).
     static func merge(
         previous: DailyMetrics,
         fetched: DailyMetrics,
@@ -87,6 +88,7 @@ enum DailyMetricsAssembler {
         result.avgLatencyMs = fetched.avgLatencyMs
         result.p95LatencyMs = fetched.p95LatencyMs
         result.totalsRefreshedAt = date
+        // Preserve prior last-activity; AppModel applies best-effort activity updates separately.
 
         guard includeBreakdown else {
             result.clearFetchMetadata()

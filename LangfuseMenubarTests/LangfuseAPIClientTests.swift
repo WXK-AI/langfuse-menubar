@@ -372,4 +372,166 @@ final class LangfuseAPIClientTests: XCTestCase {
             XCTAssertLessThanOrEqual(delta, RetryAfterParser.defaultPause + 2)
         }
     }
+
+    // MARK: - Latest activity (Observations API v2)
+
+    private func isObservationsRequest(_ request: URLRequest) -> Bool {
+        request.url?.path.contains("/observations") == true
+    }
+
+    func testFetchLatestActivityUsesCoreFieldsAndLimitOne() async throws {
+        var capturedURL: URL?
+        URLProtocolMock.requestHandler = { [weak self] request in
+            guard let self else { throw URLError(.cancelled) }
+            XCTAssertTrue(self.isObservationsRequest(request))
+            capturedURL = request.url
+            return try self.okResponse(
+                for: request,
+                body: #"""
+                {"data":[{"id":"o1","startTime":"2025-01-01T12:00:00.000Z","type":"GENERATION"}]}
+                """#
+            )
+        }
+
+        let activity = try await client.fetchLatestActivity(
+            host: "https://example.test",
+            publicKey: "pk",
+            secretKey: "sk"
+        )
+
+        let expected = ObservationsResponseDecoder.parseISO8601("2025-01-01T12:00:00.000Z")
+        XCTAssertEqual(activity, expected)
+
+        let url = try XCTUnwrap(capturedURL)
+        let components = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        let items = components.queryItems ?? []
+        let fields = items.first(where: { $0.name == "fields" })?.value
+        let limit = items.first(where: { $0.name == "limit" })?.value
+        XCTAssertEqual(fields, "core")
+        XCTAssertEqual(limit, "1")
+
+        // Privacy: must not request io / metadata / prompt / usage / model field packs.
+        let raw = url.absoluteString
+        XCTAssertFalse(raw.contains("fields=io"))
+        XCTAssertFalse(raw.contains("io,"))
+        XCTAssertFalse(raw.contains(",io"))
+        XCTAssertFalse(raw.contains("metadata"))
+        XCTAssertFalse(raw.contains("prompt"))
+        XCTAssertFalse(raw.contains("fields=core,") || raw.contains("fields=core%2C"))
+        // Absolute path
+        XCTAssertTrue(raw.contains("/api/public/v2/observations"))
+    }
+
+    func testFetchLatestActivityEmptyDataReturnsNil() async throws {
+        URLProtocolMock.requestHandler = { [weak self] request in
+            guard let self else { throw URLError(.cancelled) }
+            return try self.okResponse(for: request, body: #"{"data":[]}"#)
+        }
+
+        let activity = try await client.fetchLatestActivity(
+            host: "https://example.test",
+            publicKey: "pk",
+            secretKey: "sk"
+        )
+        XCTAssertNil(activity)
+    }
+
+    func testFetchLatestActivity404ThrowsNotFound() async {
+        URLProtocolMock.requestHandler = { [weak self] request in
+            guard let self else { throw URLError(.cancelled) }
+            return try self.okResponse(for: request, body: "missing", status: 404)
+        }
+
+        do {
+            _ = try await client.fetchLatestActivity(
+                host: "https://example.test",
+                publicKey: "pk",
+                secretKey: "sk"
+            )
+            XCTFail("Expected throw")
+        } catch {
+            let mapped = AppError.map(error)
+            guard case .notFound = mapped else {
+                return XCTFail("Expected notFound, got \(mapped)")
+            }
+        }
+    }
+
+    func testFetchLatestActivity429ThrowsRateLimited() async {
+        URLProtocolMock.requestHandler = { [weak self] request in
+            guard let self else { throw URLError(.cancelled) }
+            return try self.okResponse(
+                for: request,
+                body: "slow",
+                status: 429,
+                headers: ["Retry-After": "60"]
+            )
+        }
+
+        do {
+            _ = try await client.fetchLatestActivity(
+                host: "https://example.test",
+                publicKey: "pk",
+                secretKey: "sk"
+            )
+            XCTFail("Expected throw")
+        } catch {
+            let mapped = AppError.map(error)
+            guard case .rateLimited = mapped else {
+                return XCTFail("Expected rateLimited, got \(mapped)")
+            }
+        }
+    }
+
+    func testMetricsFetchUnaffectedByObservationsPath() async throws {
+        // fetchDailyMetrics must not call observations; activity is a separate method.
+        var paths: [String] = []
+        URLProtocolMock.requestHandler = { [weak self] request in
+            guard let self else { throw URLError(.cancelled) }
+            paths.append(request.url?.path ?? "")
+            return try self.okResponse(
+                for: request,
+                body: #"""
+                {"data":[{"sum_totalCost":"1.0","sum_totalTokens":10,"count_count":"1","avg_latency":1,"p95_latency":2}]}
+                """#
+            )
+        }
+
+        let metrics = try await client.fetchDailyMetrics(
+            host: "https://example.test",
+            publicKey: "pk",
+            secretKey: "sk",
+            now: Date(timeIntervalSince1970: 1_700_000_000),
+            options: .totalsOnly
+        )
+
+        XCTAssertEqual(metrics.totalCost!, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(paths.count, 1)
+        XCTAssertTrue(paths[0].contains("/metrics"))
+        XCTAssertFalse(paths.contains(where: { $0.contains("/observations") }))
+    }
+
+    /// Privacy grep: observations request URL must use fields=core only (no io).
+    func testObservationsURLPrivacyNoIOFields() async throws {
+        var rawURL = ""
+        URLProtocolMock.requestHandler = { [weak self] request in
+            guard let self else { throw URLError(.cancelled) }
+            rawURL = request.url?.absoluteString ?? ""
+            return try self.okResponse(for: request, body: #"{"data":[]}"#)
+        }
+
+        _ = try await client.fetchLatestActivity(
+            host: "https://cloud.langfuse.com",
+            publicKey: "pk",
+            secretKey: "sk"
+        )
+
+        XCTAssertTrue(rawURL.contains("fields=core"))
+        XCTAssertTrue(rawURL.contains("limit=1"))
+        let lowered = rawURL.lowercased()
+        XCTAssertFalse(lowered.contains("fields=io"))
+        XCTAssertFalse(lowered.contains("fields=core%2cio") || lowered.contains("fields=core,io"))
+        XCTAssertFalse(lowered.contains("fields=metadata"))
+        XCTAssertFalse(lowered.contains("fields=prompt"))
+    }
 }

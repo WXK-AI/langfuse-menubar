@@ -38,6 +38,18 @@ struct UsageSnapshot: Equatable, Sendable {
         set { metrics.breakdownRefreshedAt = newValue }
     }
 
+    /// Latest observation activity timestamp (privacy-safe: time only).
+    var lastActivityAt: Date? {
+        get { metrics.lastActivityAt }
+        set { metrics.lastActivityAt = newValue }
+    }
+
+    /// When last-activity was last successfully fetched.
+    var lastActivityRefreshedAt: Date? {
+        get { metrics.lastActivityRefreshedAt }
+        set { metrics.lastActivityRefreshedAt = newValue }
+    }
+
     static let empty = UsageSnapshot(
         metrics: .empty,
         refreshedAt: .distantPast,
