@@ -39,6 +39,18 @@ struct MenuBarLabelView: View {
         case .icon:
             break
         }
+        switch model.status {
+        case .offline:
+            parts.append("offline")
+        case .rateLimited:
+            parts.append("rate limited")
+        case .error:
+            parts.append("error")
+        case .loading:
+            parts.append("refreshing")
+        case .idle, .ok:
+            break
+        }
         if model.isStale {
             parts.append("stale")
         }

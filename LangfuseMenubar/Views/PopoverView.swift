@@ -40,6 +40,11 @@ struct PopoverView: View {
                     .font(.caption)
                     .foregroundStyle(.orange)
             }
+            if case .offline = model.status {
+                Text(ConnectionStatus.offline.label)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             if let caption = model.rateLimitCaption {
                 Text(caption)
                     .font(.caption)
@@ -66,12 +71,17 @@ struct PopoverView: View {
             Label("OK", systemImage: "checkmark.circle.fill")
                 .labelStyle(.iconOnly)
                 .foregroundStyle(.green)
-                .accessibilityLabel("Connected")
+                .accessibilityLabel(ConnectionStatus.ok.label)
         case .error:
             Label("Error", systemImage: "exclamationmark.triangle.fill")
                 .labelStyle(.iconOnly)
                 .foregroundStyle(.orange)
                 .accessibilityLabel("Error")
+        case .offline:
+            Label(ConnectionStatus.offline.label, systemImage: ConnectionStatus.offline.systemImage)
+                .labelStyle(.iconOnly)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(ConnectionStatus.offline.label)
         case .rateLimited:
             Label("Rate limited", systemImage: "clock.badge.exclamationmark")
                 .labelStyle(.iconOnly)

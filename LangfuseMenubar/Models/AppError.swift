@@ -9,6 +9,8 @@ enum AppError: Error, Equatable, LocalizedError, Sendable {
     case notFound
     /// HTTP 429. `retryAfter` is when automatic refresh may resume (from Retry-After or a default).
     case rateLimited(retryAfter: Date?)
+    /// Device appears offline / no usable network path.
+    case offline
     case network(String)
     case httpStatus(Int, String?)
     case malformedResponse(String)
@@ -32,6 +34,8 @@ enum AppError: Error, Equatable, LocalizedError, Sendable {
             return "API endpoint not found. Check the host URL and Langfuse version."
         case .rateLimited:
             return "Rate limited by Langfuse. Try again in a moment."
+        case .offline:
+            return "You appear to be offline."
         case .network(let detail):
             return "Network error: \(detail)"
         case .httpStatus(let code, let body):
@@ -54,6 +58,30 @@ enum AppError: Error, Equatable, LocalizedError, Sendable {
         }
     }
 
+    /// URLError codes that indicate no usable network (airplane mode, link down, offline DNS).
+    static func isOfflineLikeURLErrorCode(_ code: URLError.Code) -> Bool {
+        switch code {
+        case .notConnectedToInternet,
+             .networkConnectionLost,
+             .cannotFindHost,
+             .dnsLookupFailed,
+             .dataNotAllowed:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// True when this error should surface as ConnectionStatus.offline.
+    var isOfflineLike: Bool {
+        switch self {
+        case .offline:
+            return true
+        default:
+            return false
+        }
+    }
+
     /// Map URLSession / HTTP outcomes to stable app errors (no secrets in messages).
     static func mapHTTP(statusCode: Int, bodySnippet: String? = nil, retryAfter: Date? = nil) -> AppError {
         switch statusCode {
@@ -73,6 +101,9 @@ enum AppError: Error, Equatable, LocalizedError, Sendable {
     static func mapURLError(_ error: URLError) -> AppError {
         if error.code == .cancelled {
             return .cancelled
+        }
+        if isOfflineLikeURLErrorCode(error.code) {
+            return .offline
         }
         return .network(error.localizedDescription)
     }

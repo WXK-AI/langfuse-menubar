@@ -21,13 +21,35 @@ final class AppErrorMappingTests: XCTestCase {
         XCTAssertEqual(AppError.mapURLError(error), .cancelled)
     }
 
+    func testURLErrorOfflineMapping() {
+        XCTAssertEqual(AppError.mapURLError(URLError(.notConnectedToInternet)), .offline)
+        XCTAssertEqual(AppError.mapURLError(URLError(.networkConnectionLost)), .offline)
+        XCTAssertEqual(AppError.mapURLError(URLError(.cannotFindHost)), .offline)
+        XCTAssertEqual(AppError.mapURLError(URLError(.dnsLookupFailed)), .offline)
+        XCTAssertEqual(AppError.mapURLError(URLError(.dataNotAllowed)), .offline)
+        XCTAssertTrue(AppError.offline.isOfflineLike)
+        XCTAssertTrue(AppError.isOfflineLikeURLErrorCode(.notConnectedToInternet))
+        XCTAssertFalse(AppError.isOfflineLikeURLErrorCode(.timedOut))
+    }
+
     func testURLErrorNetwork() {
-        let error = URLError(.notConnectedToInternet)
+        let error = URLError(.timedOut)
         if case .network = AppError.mapURLError(error) {
             // ok
         } else {
-            XCTFail("Expected network error")
+            XCTFail("Expected network error for timedOut")
         }
+    }
+
+    func testOfflineErrorDescription() {
+        XCTAssertTrue(AppError.offline.errorDescription!.lowercased().contains("offline"))
+    }
+
+    func testConnectionStatusOfflineLabelAndSymbol() {
+        XCTAssertEqual(ConnectionStatus.offline.label, "Offline")
+        XCTAssertEqual(ConnectionStatus.offline.systemImage, "wifi.slash")
+        XCTAssertEqual(ConnectionStatus.ok.label, "Connected")
+        XCTAssertTrue(ConnectionStatus.rateLimited(until: Date()).label.lowercased().contains("rate"))
     }
 
     func testMapPreservesAppError() {

@@ -10,6 +10,20 @@ enum DateRangeCalculator {
         return (start, end)
     }
 
+    /// Next local midnight strictly after `date` (start of the following calendar day).
+    /// Used to roll the “today” metrics window shortly after day change.
+    static func nextLocalMidnight(after date: Date = Date(), calendar: Calendar = .current) -> Date {
+        let startOfToday = calendar.startOfDay(for: date)
+        if let next = calendar.date(byAdding: .day, value: 1, to: startOfToday) {
+            // If `date` is exactly midnight, startOfToday == date; next is tomorrow — correct.
+            // If somehow next <= date (pathological calendars), fall back to +24h from date.
+            if next > date {
+                return next
+            }
+        }
+        return date.addingTimeInterval(86_400)
+    }
+
     /// ISO8601 UTC with millisecond precision and `Z` suffix (Langfuse-friendly).
     static func iso8601UTCString(from date: Date) -> String {
         isoFormatter.string(from: date)

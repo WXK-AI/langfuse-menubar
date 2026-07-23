@@ -6,6 +6,8 @@ enum ConnectionStatus: Equatable, Sendable {
     case loading
     case ok
     case error(String)
+    /// No usable network path (airplane mode, link down, offline DNS).
+    case offline
     /// Automatic refresh paused until `until` due to HTTP 429.
     case rateLimited(until: Date)
 
@@ -15,8 +17,21 @@ enum ConnectionStatus: Equatable, Sendable {
         case .loading: return "Refreshing…"
         case .ok: return "Connected"
         case .error(let message): return message
+        case .offline: return "Offline"
         case .rateLimited:
             return "Rate limited — retrying later"
+        }
+    }
+
+    /// SF Symbol name for popover status badge (icon-only states).
+    var systemImage: String {
+        switch self {
+        case .idle: return "circle"
+        case .loading: return "arrow.clockwise"
+        case .ok: return "checkmark.circle.fill"
+        case .error: return "exclamationmark.triangle.fill"
+        case .offline: return "wifi.slash"
+        case .rateLimited: return "clock.badge.exclamationmark"
         }
     }
 }
@@ -67,8 +82,14 @@ final class AppModel: ObservableObject {
     private let launchAtLogin: LaunchAtLoginControlling
     private var refreshTask: Task<Void, Never>?
     private var timerTask: Task<Void, Never>?
+    /// Fires shortly after local midnight to roll the “today” metrics window.
+    private var midnightTask: Task<Void, Never>?
+    /// NSWorkspace did-wake observer token.
+    private var wakeObserver: NSObjectProtocol?
     /// Bumped on each refresh start and connection save so stale in-flight work cannot apply.
     private var refreshGeneration: UInt64 = 0
+    /// Extra delay after local midnight before forcing a day-boundary refresh.
+    private static let midnightRefreshDelay: TimeInterval = 1
 
     init(
         settings: SettingsStore = SettingsStore(),
@@ -99,10 +120,76 @@ final class AppModel: ObservableObject {
     // MARK: - Lifecycle
 
     func onAppear() {
+        installSystemWakeObserverIfNeeded()
+        startMidnightRefreshLoop()
         if hasCompletedOnboarding, hasStoredCredentials {
             // First successful connection path after launch: force breakdown once.
             refresh(forceBreakdown: true)
             startTimer()
+        }
+    }
+
+    /// Refresh after system wake when credentials exist and auto-refresh is not paused.
+    func handleSystemWake() {
+        guard hasStoredCredentials else { return }
+        let now = Date()
+        guard RefreshPlanner.shouldRunAutomaticRefresh(
+            now: now,
+            rateLimitedUntil: rateLimitedUntil
+        ) else {
+            return
+        }
+        // Planner decides whether breakdown is due (forceBreakdown: false).
+        refresh(forceBreakdown: false)
+    }
+
+    private func installSystemWakeObserverIfNeeded() {
+        guard wakeObserver == nil else { return }
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            // Observer may fire off the main actor isolation boundary; hop explicitly.
+            Task { @MainActor in
+                self.handleSystemWake()
+            }
+        }
+    }
+
+    private func removeSystemWakeObserver() {
+        if let wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+            self.wakeObserver = nil
+        }
+    }
+
+    /// Schedule refresh at local midnight + small delay, then reschedule.
+    func startMidnightRefreshLoop() {
+        midnightTask?.cancel()
+        midnightTask = Task { [weak self] in
+            while !Task.isCancelled {
+                let now = Date()
+                let nextMidnight = DateRangeCalculator.nextLocalMidnight(after: now)
+                let delay = max(nextMidnight.timeIntervalSince(now), 0) + AppModel.midnightRefreshDelay
+                let nanoseconds = UInt64(delay * 1_000_000_000)
+                try? await Task.sleep(nanoseconds: nanoseconds)
+                guard !Task.isCancelled else { break }
+                await MainActor.run {
+                    guard let self else { return }
+                    guard self.hasStoredCredentials else { return }
+                    let fireNow = Date()
+                    guard RefreshPlanner.shouldRunAutomaticRefresh(
+                        now: fireNow,
+                        rateLimitedUntil: self.rateLimitedUntil
+                    ) else {
+                        return
+                    }
+                    // Force breakdown so the new local day gets a full pack.
+                    self.refresh(forceBreakdown: true)
+                }
+            }
         }
     }
 
@@ -461,6 +548,14 @@ final class AppModel: ObservableObject {
                         self.lastErrorMessage = ConnectionStatus.rateLimited(until: until).label
                         return
                     }
+                    if mapped.isOfflineLike {
+                        if self.snapshot.refreshedAt != .distantPast {
+                            self.isStale = true
+                        }
+                        self.status = .offline
+                        self.lastErrorMessage = ConnectionStatus.offline.label
+                        return
+                    }
                     // Keep last successful snapshot; mark stale.
                     if self.snapshot.refreshedAt != .distantPast {
                         self.isStale = true
@@ -523,7 +618,11 @@ final class AppModel: ObservableObject {
             } else if snapshot.refreshedAt == .distantPast {
                 status = .idle
             } else if isStale {
-                status = .error(lastErrorMessage ?? "Stale")
+                if lastErrorMessage == ConnectionStatus.offline.label {
+                    status = .offline
+                } else {
+                    status = .error(lastErrorMessage ?? "Stale")
+                }
             } else {
                 status = .ok
             }
@@ -592,6 +691,8 @@ final class AppModel: ObservableObject {
         refreshGeneration &+= 1
         refreshTask?.cancel()
         timerTask?.cancel()
+        midnightTask?.cancel()
+        removeSystemWakeObserver()
         NSApp.terminate(nil)
     }
 

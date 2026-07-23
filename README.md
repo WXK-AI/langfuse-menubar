@@ -20,6 +20,9 @@ open LangfuseMenubar.xcodeproj
 # Or build from the CLI
 xcodebuild -scheme LangfuseMenubar -configuration Debug build
 xcodebuild -scheme LangfuseMenubar -destination 'platform=macOS' test
+
+# Release configuration (local unsigned / ad-hoc as configured by your signing settings)
+xcodebuild -scheme LangfuseMenubar -configuration Release build
 ```
 
 Run the app from Xcode (⌘R). It appears in the menu bar (no Dock icon by default — `LSUIElement`). A Dock icon appears only while **Settings** is open (activation policy switches to `.regular`), then hides again when Settings closes (`.accessory`).
@@ -42,7 +45,7 @@ Run the app from Xcode (⌘R). It appears in the menu bar (no Dock icon by defau
 | Last activity | latest observation `startTime` via Observations API v2 (`fields=core&limit=1`) |
 | Last refresh | local timestamp (totals) |
 
-Optional **warning thresholds** (Settings → Warnings): daily cost (USD), P95 latency (ms), error rate (%). Empty field = off. Thresholds are stored in UserDefaults (`errorRateWarning` as a fraction `0…1`). Breaches show a non-color-only badge (SF Symbol triangle + “Above threshold” / per-metric label) in the popover and a subtle triangle on the menu bar. Accessibility labels include warning state.
+Optional **warning thresholds** (Settings → Warnings): daily cost (USD), P95 latency (ms), error rate (%). Empty field = off. Thresholds are stored in UserDefaults (`errorRateWarning` as a fraction `0…1`). Breaches show a non-color-only badge (SF Symbol triangle + “Above threshold” / per-metric label) in the popover and a subtle triangle on the menu bar. Accessibility labels include warning state, plus offline / rate-limited / stale when applicable.
 
 **Currency display** (Settings → Display): symbol (`$1.42`) or code (`USD 1.42`). Amounts are always USD from the API — presentation only, no conversion.
 
@@ -58,7 +61,7 @@ Settings → **General → Launch at login** uses `SMAppService.mainApp` (no sep
 4. Turn the toggle **off** to `unregister()` and clear the desired flag.
 5. If register/unregister fails (signing/sandbox), an error caption is shown; the toggle reverts to the live system status.
 
-Requires a properly signed main app bundle for `SMAppService.mainApp` to work in practice (Debug local runs may fail register depending on codesign).
+Requires a **properly signed** main app bundle for `SMAppService.mainApp` to work reliably. Debug/local ad-hoc runs often fail `register()` depending on codesign identity — see [Signing note](#signing-note).
 
 ## Refresh cadence & rate-limit budgeting
 
@@ -68,12 +71,15 @@ Metrics API v2 allows **one dimensions set per query**, so the app never invents
 |------|---------|---------|
 | **Totals** (cost, tokens, count, latency) | 1 required request (cost-only fallback on HTTP 400) | Every selected refresh interval (**default 30 minutes**) |
 | **Latest activity** | 1 best-effort Observations v2 request (`fields=core&limit=1`) | Same cadence as totals (companion; soft-fail keeps prior activity) |
-| **Breakdown pack** (top models + error counts) | 2 best-effort requests (`providedModelName`, `level`), fired together when due | At most **once per hour**, plus manual Refresh, plus first successful connection after launch / credentials save |
+| **Breakdown pack** (top models + error counts) | 2 best-effort requests (`providedModelName`, `level`), fired together when due | At most **once per hour**, plus manual Refresh, plus first successful connection after launch / credentials save, plus local-midnight roll |
 
 At the default 30-minute totals interval that is about **~72 totals + ~72 activity requests/day**, plus up to **~48 breakdown requests/day** (24× models + 24× levels), instead of ~864 if every tick fetched the full pack at 5 minutes.
 
 - **Test Connection** issues a **single totals request** only (no models/levels/activity).
-- On **HTTP 429** (metrics or activity), the client reads `Retry-After` (delta-seconds or HTTP-date) and pauses **automatic** timer refreshes until that time (default 15 minutes if the header is missing). Manual Refresh may still run; a further 429 extends the pause. Status shows “Rate limited — retrying later”.
+- On **HTTP 429** (metrics or activity), the client reads `Retry-After` (delta-seconds or HTTP-date) and pauses **automatic** timer / wake / midnight refreshes until that time (default 15 minutes if the header is missing). Manual Refresh may still run; a further 429 extends the pause. Status shows “Rate limited — retrying later” (popover badge + menu bar accessibility).
+- **Offline** (`URLError` not-connected / connection-lost / cannot-find-host / DNS / data-not-allowed): status shows **Offline** (`wifi.slash`). Last successful snapshot is kept and marked **stale** when prior data exists. Automatic refresh resumes when connectivity returns on the next timer/wake/manual path.
+- **System wake** (`NSWorkspace.didWakeNotification`): if credentials are present and auto-refresh is not rate-limited, triggers a refresh (`forceBreakdown: false`; planner still pulls breakdown when hourly-stale).
+- **Local midnight**: shortly after local midnight (+ ~1s), forces a refresh with breakdown so the “today” window rolls. Reschedules for the next midnight. Skipped while rate-limited or without credentials.
 - Totals and breakdown keep **independent timestamps**; a failed secondary query does not wipe previously good top-models / error data. Activity failures (except 429) leave the previous last-activity time unchanged.
 
 ## Langfuse credentials
@@ -118,12 +124,38 @@ Point the host URL at your instance base URL. The app appends `/api/public/v2/me
 
 | Layer | Role |
 |--------|------|
-| Models | Connection config, `DailyMetrics` / `UsageSnapshot`, menu bar metric, currency display style, errors |
-| Services | Keychain, URL normalize, date range, query builders, response decode, `DailyMetricsAssembler`, `RefreshPlanner`, `ThresholdEvaluator`, API client, formatters, settings, `LaunchAtLoginController` (`SMAppService`), `ActivationPolicyController` (Dock while Settings open) |
-| State | `AppModel` — refresh lifecycle, rate-limit pause, stale snapshot, threshold warnings, launch-at-login reconcile, test connection, display helpers |
+| Models | Connection config, `DailyMetrics` / `UsageSnapshot`, menu bar metric, currency display style, errors (incl. offline) |
+| Services | Keychain, URL normalize, date range (`nextLocalMidnight`), query builders, response decode, `DailyMetricsAssembler`, `RefreshPlanner`, `ThresholdEvaluator`, API client, formatters, settings, `LaunchAtLoginController` (`SMAppService`), `ActivationPolicyController` (Dock while Settings open) |
+| State | `AppModel` — refresh lifecycle, rate-limit pause, offline/stale snapshot, wake + midnight refresh, threshold warnings, launch-at-login reconcile, test connection, display helpers |
 | Views | Menu bar label, popover dashboard, settings, onboarding |
 
 Totals refresh uses one Metrics API query (required; cost-only fallback on HTTP 400). Latest activity is a best-effort Observations API v2 call (`fields=core&limit=1`) on the same cadence; it never requests or decodes input/output. Breakdown is a separate scheduled unit that still needs two one-dimension queries (models + levels) with shorter timeouts. Optional-query failures leave Top models and/or Errors unchanged from the last good breakdown rather than failing the whole refresh.
+
+## Signing note
+
+| Configuration | Typical codesign | Notes |
+|---------------|------------------|--------|
+| **Debug** | Local / ad-hoc / personal team | Fine for development. `SMAppService.mainApp.register()` may fail or require repeated Login Items approval. |
+| **Release** | Developer ID Application (distribution) or Apple Development / Mac App Distribution as appropriate | Needed for reliable Launch at Login and for notarized distribution outside the Mac App Store. |
+
+- Menu-bar agent apps still need a signed main bundle for `SMAppService`.
+- Notarization / staple / hardened runtime are **out of band** for day-to-day Debug iteration; perform them on a Mac with your signing identity before shipping.
+- Do not commit certificates, provisioning profiles, or notarization credentials.
+
+## Release checklist
+
+Manual QA before shipping a build (Cloud + self-hosted where you have access):
+
+1. **Test Connection** — Cloud (EU and/or US) and at least one self-hosted base URL; expect success / clear auth errors.
+2. **Metrics populate** — After save, popover shows today’s cost, tokens, observations, latency; top models / errors when breakdown succeeds; last activity when Observations v2 is available.
+3. **Thresholds** — Set low cost / P95 / error-rate warnings; confirm popover “Above threshold”, menu bar triangle, and accessibility wording.
+4. **Launch at login** — Toggle on; approve under **System Settings → General → Login Items** if prompted; relaunch session or reboot smoke; toggle off cleans registration.
+5. **Settings Dock icon** — Opening Settings shows Dock icon; closing Settings returns to menu-bar-only (no lingering Dock icon).
+6. **Offline** — Enable airplane mode (or unplug network); refresh shows **Offline** (`wifi.slash`), keeps last data as stale; restore network and refresh recovers to Connected.
+7. **Rate limit** — If you can induce HTTP 429 (or mock), confirm automatic refresh pauses, caption “Rate limited — retrying later”, manual Refresh still allowed.
+8. **Midnight / wake smoke** — Optional overnight: after local midnight, “today” window rolls (cost/tokens reset or match new day). After sleep/wake, a refresh runs when not rate-limited (check last refresh time).
+9. **Quit cleanup** — Quit from popover; no orphaned refresh after terminate.
+10. **Release build** — `xcodebuild -scheme LangfuseMenubar -configuration Release build` on a Mac; sign/notarize separately with your identity.
 
 ## License
 

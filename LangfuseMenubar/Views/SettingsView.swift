@@ -76,6 +76,7 @@ struct SettingsView: View {
             )
             .disabled(model.launchAtLoginStatus == .unavailable)
             .help("Start Langfuse Menubar automatically when you log in to your Mac.")
+            .accessibilityHint("Starts Langfuse Menubar automatically when you log in to your Mac.")
 
             if let caption = model.launchAtLoginStatusCaption {
                 Text(caption)
