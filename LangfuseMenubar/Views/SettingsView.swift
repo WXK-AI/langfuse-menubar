@@ -12,7 +12,7 @@ struct SettingsRootView: View {
                 OnboardingView()
             }
         }
-        .frame(minWidth: 420, minHeight: 420)
+        .frame(minWidth: 420, minHeight: 480)
         .onAppear {
             model.prepareSettingsForm()
         }
@@ -28,6 +28,7 @@ struct SettingsView: View {
         Form {
             connectionSection
             displaySection
+            warningsSection
             actionsSection
             if let message = model.testConnectionMessage {
                 Section {
@@ -84,6 +85,15 @@ struct SettingsView: View {
                     Text(metric.title).tag(metric)
                 }
             }
+            Picker("Currency", selection: Binding(
+                get: { model.currencyDisplayStyle },
+                set: { model.applyCurrencyDisplayStyle($0) }
+            )) {
+                ForEach(CurrencyDisplayStyle.allCases) { style in
+                    Text(style.title).tag(style)
+                }
+            }
+            .help("Amounts are always USD from the API; only the label style changes (no conversion).")
             Picker("Refresh interval", selection: Binding(
                 get: { model.refreshInterval },
                 set: { model.applyRefreshInterval($0) }
@@ -92,6 +102,26 @@ struct SettingsView: View {
                     Text(interval.title).tag(interval)
                 }
             }
+        }
+    }
+
+    private var warningsSection: some View {
+        Section {
+            TextField("Daily cost (USD)", text: $model.draftDailyCostWarning)
+                .textFieldStyle(.roundedBorder)
+                .help("Warn when today’s cost reaches this USD amount. Leave empty to disable.")
+            TextField("P95 latency (ms)", text: $model.draftP95LatencyWarningMs)
+                .textFieldStyle(.roundedBorder)
+                .help("Warn when P95 latency reaches this many milliseconds. Leave empty to disable.")
+            TextField("Error rate (%)", text: $model.draftErrorRateWarningPercent)
+                .textFieldStyle(.roundedBorder)
+                .help("Warn when error rate reaches this percent (0–100). Leave empty to disable. Stored as a fraction internally.")
+        } header: {
+            Text("Warnings")
+        } footer: {
+            Text("Leave a field empty to turn that warning off. Badges use an icon and label (not color alone).")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 

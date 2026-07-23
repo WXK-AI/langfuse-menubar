@@ -92,6 +92,28 @@ final class DailyMetricsMappingTests: XCTestCase {
         XCTAssertEqual(UsageSnapshot.empty.todayCost, nil)
     }
 
+    func testErrorRateComputation() {
+        // Normal: 3 / 100 = 0.03
+        let normal = DailyMetrics(observationCount: 100, errorCount: 3)
+        XCTAssertEqual(normal.errorRate!, 0.03, accuracy: 0.000_000_1)
+
+        // Zero errors still yields 0 rate when observations present.
+        let zeroErrors = DailyMetrics(observationCount: 50, errorCount: 0)
+        XCTAssertEqual(zeroErrors.errorRate!, 0, accuracy: 0.000_000_1)
+
+        // nil errorCount (level query unavailable) → nil rate
+        XCTAssertNil(DailyMetrics(observationCount: 10, errorCount: nil).errorRate)
+
+        // nil observationCount → nil
+        XCTAssertNil(DailyMetrics(observationCount: nil, errorCount: 2).errorRate)
+
+        // zero observations → nil (avoid div by zero)
+        XCTAssertNil(DailyMetrics(observationCount: 0, errorCount: 1).errorRate)
+
+        // both nil → nil
+        XCTAssertNil(DailyMetrics(observationCount: nil, errorCount: nil).errorRate)
+    }
+
     func testAssembleTotalsOnlyLeavesBreakdownNil() throws {
         let totals = try MetricsResponseDecoder.decode(
             Data(#"{"data":[{"sum_totalCost":"1","sum_totalTokens":2,"count_count":"3","avg_latency":4,"p95_latency":5}]}"#.utf8)

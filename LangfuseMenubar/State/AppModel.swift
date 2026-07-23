@@ -33,6 +33,13 @@ final class AppModel: ObservableObject {
     @Published var hasCompletedOnboarding: Bool
     @Published var menuBarMetric: MenuBarMetric
     @Published var refreshInterval: RefreshInterval
+    @Published var currencyDisplayStyle: CurrencyDisplayStyle
+    /// Absolute USD daily cost warning; `nil` = disabled.
+    @Published var dailyCostWarning: Double?
+    /// P95 latency warning in ms; `nil` = disabled.
+    @Published var p95LatencyWarningMs: Double?
+    /// Error-rate warning as fraction `0...1`; `nil` = disabled.
+    @Published var errorRateWarning: Double?
     @Published var testConnectionMessage: String?
     @Published var isTestingConnection: Bool = false
 
@@ -41,6 +48,10 @@ final class AppModel: ObservableObject {
     @Published var draftHost: String = ""
     @Published var draftPublicKey: String = ""
     @Published var draftSecretKey: String = ""
+    /// Text drafts for optional warning thresholds (empty = off).
+    @Published var draftDailyCostWarning: String = ""
+    @Published var draftP95LatencyWarningMs: String = ""
+    @Published var draftErrorRateWarningPercent: String = ""
 
     private let settings: SettingsStore
     private let keychain: KeychainStoreing
@@ -64,7 +75,12 @@ final class AppModel: ObservableObject {
         self.hasCompletedOnboarding = settings.hasCompletedOnboarding
         self.menuBarMetric = settings.menuBarMetric
         self.refreshInterval = settings.refreshInterval
+        self.currencyDisplayStyle = settings.currencyDisplayStyle
+        self.dailyCostWarning = settings.dailyCostWarning
+        self.p95LatencyWarningMs = settings.p95LatencyWarningMs
+        self.errorRateWarning = settings.errorRateWarning
         syncDraftFromConnection()
+        syncWarningDraftsFromSettings()
         loadSecretIntoDraft()
     }
 
@@ -80,6 +96,7 @@ final class AppModel: ObservableObject {
 
     func prepareSettingsForm() {
         syncDraftFromConnection()
+        syncWarningDraftsFromSettings()
         loadSecretIntoDraft()
         testConnectionMessage = nil
         NSApp.activate(ignoringOtherApps: true)
@@ -115,6 +132,40 @@ final class AppModel: ObservableObject {
         draftPublicKey = connection.publicKey
     }
 
+    private func syncWarningDraftsFromSettings() {
+        draftDailyCostWarning = Self.optionalDoubleDraft(dailyCostWarning)
+        draftP95LatencyWarningMs = Self.optionalDoubleDraft(p95LatencyWarningMs)
+        if let fraction = errorRateWarning {
+            // UI edits percent 0–100; storage is fraction 0...1.
+            draftErrorRateWarningPercent = Self.optionalDoubleDraft(fraction * 100)
+        } else {
+            draftErrorRateWarningPercent = ""
+        }
+    }
+
+    private static func optionalDoubleDraft(_ value: Double?) -> String {
+        guard let value else { return "" }
+        if value.rounded() == value {
+            return String(format: "%.0f", value)
+        }
+        // Prefer a short stable decimal representation for form fields.
+        let formatted = String(format: "%.4f", value)
+        var s = formatted
+        while s.last == "0" { s.removeLast() }
+        if s.last == "." { s.removeLast() }
+        return s
+    }
+
+    /// Parse optional numeric draft: empty/whitespace → nil (disabled). Invalid non-empty → throws.
+    private static func parseOptionalThreshold(_ raw: String, field: String) throws -> Double? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return nil }
+        guard let value = Double(trimmed), value.isFinite, value >= 0 else {
+            throw AppError.invalidInput("Invalid \(field). Enter a non-negative number, or leave blank to disable.")
+        }
+        return value
+    }
+
     func saveSettings() throws {
         let name = draftDisplayName.trimmingCharacters(in: .whitespacesAndNewlines)
         let host = draftHost.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -130,6 +181,19 @@ final class AppModel: ObservableObject {
             throw AppError.missingCredentials
         }
 
+        let costWarning = try Self.parseOptionalThreshold(draftDailyCostWarning, field: "daily cost warning")
+        let p95Warning = try Self.parseOptionalThreshold(draftP95LatencyWarningMs, field: "P95 latency warning")
+        let errorPercent = try Self.parseOptionalThreshold(draftErrorRateWarningPercent, field: "error rate warning")
+        let errorFraction: Double?
+        if let errorPercent {
+            guard errorPercent <= 100 else {
+                throw AppError.invalidInput("Error rate warning must be between 0 and 100 percent, or blank to disable.")
+            }
+            errorFraction = errorPercent / 100
+        } else {
+            errorFraction = nil
+        }
+
         var config = connection
         if name.isEmpty {
             config.displayName = "Langfuse"
@@ -142,7 +206,14 @@ final class AppModel: ObservableObject {
         settings.saveConnection(config)
         settings.menuBarMetric = menuBarMetric
         settings.refreshInterval = refreshInterval
+        settings.currencyDisplayStyle = currencyDisplayStyle
+        settings.dailyCostWarning = costWarning
+        settings.p95LatencyWarningMs = p95Warning
+        settings.errorRateWarning = errorFraction
         connection = config
+        dailyCostWarning = costWarning
+        p95LatencyWarningMs = p95Warning
+        errorRateWarning = errorFraction
 
         let secretAccount = KeychainAccount.secretKey(connectionId: config.id)
         let publicAccount = KeychainAccount.publicKey(connectionId: config.id)
@@ -342,6 +413,11 @@ final class AppModel: ObservableObject {
         settings.menuBarMetric = metric
     }
 
+    func applyCurrencyDisplayStyle(_ style: CurrencyDisplayStyle) {
+        currencyDisplayStyle = style
+        settings.currencyDisplayStyle = style
+    }
+
     // MARK: - Actions
 
     func openLangfuseInBrowser() {
@@ -375,13 +451,27 @@ final class AppModel: ObservableObject {
         return "Rate limited — retrying later"
     }
 
+    /// Active threshold breaches for the current snapshot (pure eval of stored thresholds).
+    var thresholdWarnings: ThresholdWarnings {
+        ThresholdEvaluator.evaluate(
+            metrics: snapshot.metrics,
+            dailyCostWarning: dailyCostWarning,
+            p95LatencyWarningMs: p95LatencyWarningMs,
+            errorRateWarning: errorRateWarning
+        )
+    }
+
+    var hasAnyThresholdWarning: Bool {
+        thresholdWarnings.anyBreached
+    }
+
     var menuBarTitle: String {
         switch menuBarMetric {
         case .cost:
             if snapshot.refreshedAt == .distantPast {
                 return "—"
             }
-            return Formatters.formatCost(snapshot.todayCost)
+            return Formatters.formatCost(snapshot.todayCost, style: currencyDisplayStyle)
         case .tokens:
             if snapshot.refreshedAt == .distantPast {
                 return "—"
@@ -401,7 +491,7 @@ final class AppModel: ObservableObject {
         if snapshot.refreshedAt == .distantPast {
             return "—"
         }
-        return Formatters.formatCost(snapshot.todayCost)
+        return Formatters.formatCost(snapshot.todayCost, style: currencyDisplayStyle)
     }
 
     var tokensDisplay: String {
@@ -440,9 +530,20 @@ final class AppModel: ObservableObject {
         return Formatters.formatIntegerCount(snapshot.metrics.errorCount)
     }
 
+    var errorRateDisplay: String {
+        if snapshot.refreshedAt == .distantPast {
+            return "—"
+        }
+        return Formatters.formatPercent(snapshot.metrics.errorRate)
+    }
+
     var hasErrors: Bool {
         guard let count = snapshot.metrics.errorCount else { return false }
         return count > 0
+    }
+
+    func formatModelCost(_ cost: Double) -> String {
+        Formatters.formatCost(cost, style: currencyDisplayStyle)
     }
 
     var lastRefreshDisplay: String {

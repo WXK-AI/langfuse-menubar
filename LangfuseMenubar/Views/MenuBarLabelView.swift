@@ -13,6 +13,12 @@ struct MenuBarLabelView: View {
                     .font(.system(.body, design: .rounded).monospacedDigit())
                     .opacity(model.isStale ? 0.55 : 1.0)
             }
+            if model.hasAnyThresholdWarning {
+                // Non-color-only: triangle glyph (and "!" fallback sense via SF Symbol name).
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .imageScale(.small)
+                    .accessibilityHidden(true)
+            }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
@@ -35,6 +41,9 @@ struct MenuBarLabelView: View {
         }
         if model.isStale {
             parts.append("stale")
+        }
+        if model.hasAnyThresholdWarning {
+            parts.append("above threshold")
         }
         return parts.joined(separator: ", ")
     }

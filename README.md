@@ -37,8 +37,13 @@ Run the app from Xcode (⌘R). It appears in the menu bar (no Dock icon by defau
 | Observations | `count_count` |
 | Avg / P95 latency | `avg_latency` / `p95_latency` (ms) |
 | Errors | `count_count` grouped by `level` (best-effort; omitted if unsupported) |
+| Error rate | `errorCount / observationCount` when both known and observations > 0 |
 | Top models | top 3 by `sum_totalCost` on `providedModelName` |
 | Last refresh | local timestamp (totals) |
+
+Optional **warning thresholds** (Settings → Warnings): daily cost (USD), P95 latency (ms), error rate (%). Empty field = off. Thresholds are stored in UserDefaults (`errorRateWarning` as a fraction `0…1`). Breaches show a non-color-only badge (SF Symbol triangle + “Above threshold” / per-metric label) in the popover and a subtle triangle on the menu bar. Accessibility labels include warning state.
+
+**Currency display** (Settings → Display): symbol (`$1.42`) or code (`USD 1.42`). Amounts are always USD from the API — presentation only, no conversion.
 
 All metrics use Metrics API v2 query variations against the same endpoint.
 
@@ -94,9 +99,9 @@ Point the host URL at your instance base URL. The app appends `/api/public/v2/me
 
 | Layer | Role |
 |--------|------|
-| Models | Connection config, `DailyMetrics` / `UsageSnapshot`, menu bar metric, errors |
-| Services | Keychain, URL normalize, date range, query builders, response decode, `DailyMetricsAssembler`, `RefreshPlanner`, API client, formatters, settings |
-| State | `AppModel` — refresh lifecycle, rate-limit pause, stale snapshot, test connection, display helpers |
+| Models | Connection config, `DailyMetrics` / `UsageSnapshot`, menu bar metric, currency display style, errors |
+| Services | Keychain, URL normalize, date range, query builders, response decode, `DailyMetricsAssembler`, `RefreshPlanner`, `ThresholdEvaluator`, API client, formatters, settings |
+| State | `AppModel` — refresh lifecycle, rate-limit pause, stale snapshot, threshold warnings, test connection, display helpers |
 | Views | Menu bar label, popover dashboard, settings, onboarding |
 
 Totals refresh uses one Metrics API query (required; cost-only fallback on HTTP 400). Breakdown is a separate scheduled unit that still needs two one-dimension queries (models + levels) with shorter timeouts. Optional-query failures leave Top models and/or Errors unchanged from the last good breakdown rather than failing the whole refresh.

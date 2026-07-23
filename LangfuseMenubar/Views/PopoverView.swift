@@ -29,6 +29,12 @@ struct PopoverView: View {
                 Spacer()
                 statusBadge
             }
+            if model.hasAnyThresholdWarning {
+                Label("Above threshold", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .accessibilityLabel("Warning: one or more metrics are above threshold")
+            }
             if model.isStale {
                 Text("Showing last successful data (stale)")
                     .font(.caption)
@@ -80,17 +86,37 @@ struct PopoverView: View {
     }
 
     private var metrics: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            metricRow(title: "Today's cost", value: model.costDisplay, emphasized: true)
+        let warnings = model.thresholdWarnings
+        return VStack(alignment: .leading, spacing: 8) {
+            metricRow(
+                title: "Today's cost",
+                value: model.costDisplay,
+                emphasized: true,
+                isWarning: warnings.costBreached,
+                warningLabel: "Cost above threshold"
+            )
             metricRow(title: "Tokens", value: model.tokensDisplay, emphasized: false)
             metricRow(title: "Observations", value: model.observationsDisplay, emphasized: false)
             metricRow(title: "Avg latency", value: model.avgLatencyDisplay, emphasized: false)
-            metricRow(title: "P95 latency", value: model.p95LatencyDisplay, emphasized: false)
+            metricRow(
+                title: "P95 latency",
+                value: model.p95LatencyDisplay,
+                emphasized: false,
+                isWarning: warnings.p95Breached,
+                warningLabel: "P95 latency above threshold"
+            )
             metricRow(
                 title: "Errors",
                 value: model.errorCountDisplay,
                 emphasized: false,
                 valueColor: model.hasErrors ? Color.red : nil
+            )
+            metricRow(
+                title: "Error rate",
+                value: model.errorRateDisplay,
+                emphasized: false,
+                isWarning: warnings.errorRateBreached,
+                warningLabel: "Error rate above threshold"
             )
 
             if !model.snapshot.metrics.topModels.isEmpty {
@@ -107,10 +133,10 @@ struct PopoverView: View {
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                             Spacer(minLength: 8)
-                            Text(Formatters.formatCost(item.cost))
+                            Text(model.formatModelCost(item.cost))
                                 .font(.body.monospacedDigit())
                         }
-                        .accessibilityLabel("Model \(index + 1): \(item.name), \(Formatters.formatCost(item.cost))")
+                        .accessibilityLabel("Model \(index + 1): \(item.name), \(model.formatModelCost(item.cost))")
                     }
                 }
                 .padding(.top, 2)
@@ -124,17 +150,30 @@ struct PopoverView: View {
         title: String,
         value: String,
         emphasized: Bool,
-        valueColor: Color? = nil
+        valueColor: Color? = nil,
+        isWarning: Bool = false,
+        warningLabel: String = "Above threshold"
     ) -> some View {
-        HStack {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(title)
                 .foregroundStyle(.secondary)
-            Spacer()
+            Spacer(minLength: 8)
+            if isWarning {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .imageScale(.small)
+                    .foregroundStyle(.orange)
+                    .accessibilityHidden(true)
+            }
             Text(value)
                 .font(emphasized ? .title3.weight(.semibold).monospacedDigit() : .body.monospacedDigit())
                 .foregroundStyle(valueColor ?? Color.primary)
-                .accessibilityLabel("\(title): \(value)")
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(
+            isWarning
+                ? "\(title): \(value), \(warningLabel)"
+                : "\(title): \(value)"
+        )
     }
 
     private var actions: some View {

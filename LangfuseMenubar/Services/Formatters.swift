@@ -1,15 +1,32 @@
 import Foundation
 
 enum Formatters {
-    /// USD-style currency with 2 decimal places.
-    static func formatCost(_ value: Double?, placeholder: String = "—") -> String {
+    /// USD amount with presentation style. No currency conversion — API values are always USD.
+    static func formatCost(
+        _ value: Double?,
+        style: CurrencyDisplayStyle = .symbol,
+        placeholder: String = "—"
+    ) -> String {
         guard let value else { return placeholder }
-        return currencyFormatter.string(from: NSNumber(value: value)) ?? String(format: "$%.2f", value)
+        switch style {
+        case .symbol:
+            return currencyFormatter.string(from: NSNumber(value: value))
+                ?? String(format: "$%.2f", value)
+        case .code:
+            // Explicit USD code; keep two decimal places and a stable "USD 1.42" shape.
+            let absValue = abs(value)
+            let sign = value < 0 ? "-" : ""
+            return String(format: "%@USD %.2f", sign, absValue)
+        }
     }
 
-    static func formatCostDecimal(_ value: Decimal?, placeholder: String = "—") -> String {
+    static func formatCostDecimal(
+        _ value: Decimal?,
+        style: CurrencyDisplayStyle = .symbol,
+        placeholder: String = "—"
+    ) -> String {
         guard let value else { return placeholder }
-        return formatCost((value as NSDecimalNumber).doubleValue, placeholder: placeholder)
+        return formatCost((value as NSDecimalNumber).doubleValue, style: style, placeholder: placeholder)
     }
 
     /// Compact counts: 12.4K, 2.1M, 1.2B.
@@ -50,6 +67,12 @@ enum Formatters {
     static func formatIntegerCount(_ value: Double?, placeholder: String = "—") -> String {
         guard let value else { return placeholder }
         return String(format: "%.0f", value.rounded())
+    }
+
+    /// Format a fraction `0...1` as a percent string (e.g. `0.05` → `"5.0%"`).
+    static func formatPercent(_ fraction: Double?, placeholder: String = "—") -> String {
+        guard let fraction else { return placeholder }
+        return String(format: "%.1f%%", fraction * 100)
     }
 
     static func formatRelativeRefresh(_ date: Date, now: Date = Date()) -> String {

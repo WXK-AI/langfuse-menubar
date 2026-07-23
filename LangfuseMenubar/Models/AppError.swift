@@ -14,6 +14,7 @@ enum AppError: Error, Equatable, LocalizedError, Sendable {
     case malformedResponse(String)
     case keychain(String)
     case cancelled
+    case invalidInput(String)
     case unknown(String)
 
     var errorDescription: String? {
@@ -43,6 +44,8 @@ enum AppError: Error, Equatable, LocalizedError, Sendable {
             return "Keychain error: \(detail)"
         case .cancelled:
             return "Request cancelled."
+        case .invalidInput(let detail):
+            return detail
         case .unknown(let detail):
             return detail
         }

@@ -9,6 +9,13 @@ protocol SettingsStoreing: AnyObject {
     var hasCompletedOnboarding: Bool { get set }
     var menuBarMetric: MenuBarMetric { get set }
     var refreshInterval: RefreshInterval { get set }
+    var currencyDisplayStyle: CurrencyDisplayStyle { get set }
+    /// Absolute USD daily cost warning; `nil` = disabled.
+    var dailyCostWarning: Double? { get set }
+    /// P95 latency warning in milliseconds; `nil` = disabled.
+    var p95LatencyWarningMs: Double? { get set }
+    /// Error-rate warning as a **fraction** in `0...1` (UI edits as percent 0–100); `nil` = disabled.
+    var errorRateWarning: Double? { get set }
 }
 
 final class SettingsStore: SettingsStoreing, @unchecked Sendable {
@@ -23,6 +30,10 @@ final class SettingsStore: SettingsStoreing, @unchecked Sendable {
         static let hasCompletedOnboarding = "hasCompletedOnboarding"
         static let menuBarMetric = "menuBarMetric"
         static let refreshInterval = "refreshInterval"
+        static let currencyDisplayStyle = "currencyDisplayStyle"
+        static let dailyCostWarning = "dailyCostWarning"
+        static let p95LatencyWarningMs = "p95LatencyWarningMs"
+        static let errorRateWarning = "errorRateWarning"
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -87,6 +98,35 @@ final class SettingsStore: SettingsStoreing, @unchecked Sendable {
         set { defaults.set(newValue.rawValue, forKey: key(Key.refreshInterval)) }
     }
 
+    var currencyDisplayStyle: CurrencyDisplayStyle {
+        get {
+            if let raw = defaults.string(forKey: key(Key.currencyDisplayStyle)),
+               let style = CurrencyDisplayStyle(rawValue: raw) {
+                return style
+            }
+            return .symbol
+        }
+        set { defaults.set(newValue.rawValue, forKey: key(Key.currencyDisplayStyle)) }
+    }
+
+    /// Absolute USD daily cost warning; `nil` = disabled (empty field in Settings).
+    var dailyCostWarning: Double? {
+        get { optionalDouble(for: Key.dailyCostWarning) }
+        set { setOptionalDouble(newValue, for: Key.dailyCostWarning) }
+    }
+
+    /// P95 latency warning in milliseconds; `nil` = disabled.
+    var p95LatencyWarningMs: Double? {
+        get { optionalDouble(for: Key.p95LatencyWarningMs) }
+        set { setOptionalDouble(newValue, for: Key.p95LatencyWarningMs) }
+    }
+
+    /// Error-rate warning stored as a **fraction** `0...1` (e.g. `0.05` = 5%). `nil` = disabled.
+    var errorRateWarning: Double? {
+        get { optionalDouble(for: Key.errorRateWarning) }
+        set { setOptionalDouble(newValue, for: Key.errorRateWarning) }
+    }
+
     func loadConnection() -> ConnectionConfig {
         ConnectionConfig(
             id: connectionId,
@@ -101,5 +141,20 @@ final class SettingsStore: SettingsStoreing, @unchecked Sendable {
         displayName = config.displayName
         hostString = config.hostString
         publicKey = config.publicKey
+    }
+
+    // MARK: - Optional Double helpers
+
+    private func optionalDouble(for name: String) -> Double? {
+        guard defaults.object(forKey: key(name)) != nil else { return nil }
+        return defaults.double(forKey: key(name))
+    }
+
+    private func setOptionalDouble(_ value: Double?, for name: String) {
+        if let value {
+            defaults.set(value, forKey: key(name))
+        } else {
+            defaults.removeObject(forKey: key(name))
+        }
     }
 }

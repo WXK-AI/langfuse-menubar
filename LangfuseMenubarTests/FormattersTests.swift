@@ -18,6 +18,28 @@ final class FormattersTests: XCTestCase {
         XCTAssertTrue(formatted.contains("0.00") || formatted.contains("0,00"))
     }
 
+    func testFormatCostSymbolVsCode() {
+        let symbol = Formatters.formatCost(1.42, style: .symbol)
+        XCTAssertTrue(symbol.contains("1.42") || symbol.contains("1,42"))
+        // Default currency formatter uses a symbol (often "$") — not a leading "USD " code.
+        XCTAssertFalse(symbol.hasPrefix("USD "))
+
+        let code = Formatters.formatCost(1.42, style: .code)
+        XCTAssertEqual(code, "USD 1.42")
+
+        let codeNeg = Formatters.formatCost(-2.5, style: .code)
+        XCTAssertEqual(codeNeg, "-USD 2.50")
+
+        XCTAssertEqual(Formatters.formatCost(nil, style: .code), "—")
+    }
+
+    func testFormatPercent() {
+        XCTAssertEqual(Formatters.formatPercent(nil), "—")
+        XCTAssertEqual(Formatters.formatPercent(0), "0.0%")
+        XCTAssertEqual(Formatters.formatPercent(0.05), "5.0%")
+        XCTAssertEqual(Formatters.formatPercent(1), "100.0%")
+    }
+
     func testCompactCount() {
         XCTAssertEqual(Formatters.formatCompactCount(nil), "—")
         XCTAssertEqual(Formatters.formatCompactCount(999), "999")

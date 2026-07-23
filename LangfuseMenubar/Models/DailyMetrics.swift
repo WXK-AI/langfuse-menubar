@@ -53,6 +53,14 @@ struct DailyMetrics: Equatable, Sendable {
         modelsQuerySucceeded = nil
         levelsQuerySucceeded = nil
     }
+
+    /// Error fraction in `0...1` when both error and observation counts are known and observations > 0.
+    /// `nil` when errorCount is unavailable (level query missing), observationCount is nil/0, or division would be undefined.
+    var errorRate: Double? {
+        guard let errorCount else { return nil }
+        guard let observationCount, observationCount > 0 else { return nil }
+        return errorCount / observationCount
+    }
 }
 
 /// One entry in the top-models-by-cost list.
