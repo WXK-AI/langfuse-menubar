@@ -1,0 +1,64 @@
+import Foundation
+
+enum Formatters {
+    /// USD-style currency with 2 decimal places for the vertical slice.
+    static func formatCost(_ value: Double?, placeholder: String = "—") -> String {
+        guard let value else { return placeholder }
+        return currencyFormatter.string(from: NSNumber(value: value)) ?? String(format: "$%.2f", value)
+    }
+
+    static func formatCostDecimal(_ value: Decimal?, placeholder: String = "—") -> String {
+        guard let value else { return placeholder }
+        return formatCost((value as NSDecimalNumber).doubleValue, placeholder: placeholder)
+    }
+
+    /// Compact token counts: 12.4K, 2.1M (reserved for later metrics).
+    static func formatCompactCount(_ value: Double?, placeholder: String = "—") -> String {
+        guard let value else { return placeholder }
+        let absValue = abs(value)
+        let sign = value < 0 ? "-" : ""
+        switch absValue {
+        case 1_000_000_000...:
+            return String(format: "%@%.1fB", sign, absValue / 1_000_000_000)
+        case 1_000_000...:
+            return String(format: "%@%.1fM", sign, absValue / 1_000_000)
+        case 1_000...:
+            return String(format: "%@%.1fK", sign, absValue / 1_000)
+        default:
+            if absValue.rounded() == absValue {
+                return String(format: "%@%.0f", sign, absValue)
+            }
+            return String(format: "%@%.1f", sign, absValue)
+        }
+    }
+
+    static func formatRelativeRefresh(_ date: Date, now: Date = Date()) -> String {
+        if date == .distantPast {
+            return "Never"
+        }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .abbreviated
+        return formatter.localizedString(for: date, relativeTo: now)
+    }
+
+    static func formatAbsoluteTime(_ date: Date) -> String {
+        if date == .distantPast { return "—" }
+        return absoluteTimeFormatter.string(from: date)
+    }
+
+    private static let currencyFormatter: NumberFormatter = {
+        let f = NumberFormatter()
+        f.numberStyle = .currency
+        f.currencyCode = "USD"
+        f.minimumFractionDigits = 2
+        f.maximumFractionDigits = 2
+        return f
+    }()
+
+    private static let absoluteTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateStyle = .none
+        f.timeStyle = .short
+        return f
+    }()
+}

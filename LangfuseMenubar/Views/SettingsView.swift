@@ -1,0 +1,127 @@
+import SwiftUI
+
+/// Settings scene root — shows onboarding until credentials are saved once.
+struct SettingsRootView: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        Group {
+            if model.hasCompletedOnboarding {
+                SettingsView()
+            } else {
+                OnboardingView()
+            }
+        }
+        .frame(minWidth: 420, minHeight: 420)
+        .onAppear {
+            model.prepareSettingsForm()
+        }
+    }
+}
+
+struct SettingsView: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var saveMessage: String?
+    @State private var saveIsError = false
+
+    var body: some View {
+        Form {
+            connectionSection
+            displaySection
+            actionsSection
+            if let message = model.testConnectionMessage {
+                Section {
+                    Text(message)
+                        .foregroundStyle(testMessageColor(message))
+                        .font(.callout)
+                }
+            }
+            if let saveMessage {
+                Section {
+                    Text(saveMessage)
+                        .foregroundStyle(saveIsError ? Color.red : Color.green)
+                        .font(.callout)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .padding()
+    }
+
+    private func testMessageColor(_ message: String) -> Color {
+        if message.hasPrefix("Connection successful") || message == "Saved." {
+            return .green
+        }
+        if message == "Testing…" {
+            return .secondary
+        }
+        return .red
+    }
+
+    private var connectionSection: some View {
+        Section("Connection") {
+            TextField("Display name", text: $model.draftDisplayName)
+                .textFieldStyle(.roundedBorder)
+            TextField("Host URL", text: $model.draftHost)
+                .textFieldStyle(.roundedBorder)
+                .help("e.g. https://cloud.langfuse.com or your self-hosted base URL")
+            TextField("Public key", text: $model.draftPublicKey)
+                .textFieldStyle(.roundedBorder)
+                .help("Langfuse public API key (pk-lf-…)")
+            SecureField("Secret key", text: $model.draftSecretKey)
+                .textFieldStyle(.roundedBorder)
+                .help("Stored in Keychain only")
+        }
+    }
+
+    private var displaySection: some View {
+        Section("Display") {
+            Picker("Menu bar shows", selection: Binding(
+                get: { model.menuBarMetric },
+                set: { model.applyMenuBarMetric($0) }
+            )) {
+                ForEach(MenuBarMetric.allCases) { metric in
+                    Text(metric.title).tag(metric)
+                }
+            }
+            Picker("Refresh interval", selection: Binding(
+                get: { model.refreshInterval },
+                set: { model.applyRefreshInterval($0) }
+            )) {
+                ForEach(RefreshInterval.allCases) { interval in
+                    Text(interval.title).tag(interval)
+                }
+            }
+        }
+    }
+
+    private var actionsSection: some View {
+        Section {
+            HStack {
+                Button("Test Connection") {
+                    model.testConnection()
+                }
+                .disabled(model.isTestingConnection)
+
+                Spacer()
+
+                Button("Save") {
+                    do {
+                        try model.saveSettings()
+                        saveMessage = "Settings saved."
+                        saveIsError = false
+                    } catch {
+                        let mapped = AppError.map(error)
+                        saveMessage = mapped.errorDescription ?? "Save failed."
+                        saveIsError = true
+                    }
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+        } footer: {
+            Text("Secret key is stored in the macOS Keychain. It is never written to UserDefaults or logs.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
