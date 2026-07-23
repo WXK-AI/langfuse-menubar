@@ -21,7 +21,8 @@ final class HostURLNormalizerTests: XCTestCase {
 
     func testRejectsNonHTTPSchemes() {
         XCTAssertThrowsError(try HostURLNormalizer.normalize("ftp://example.com")) { error in
-            guard case AppError.invalidHost = error as? AppError else {
+            guard let appError = error as? AppError,
+                  case .invalidHost = appError else {
                 return XCTFail("Expected invalidHost, got \(error)")
             }
         }

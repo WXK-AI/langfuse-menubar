@@ -47,7 +47,8 @@ final class MetricsResponseDecodingTests: XCTestCase {
     func testMalformedThrows() {
         let bad = Data("not-json".utf8)
         XCTAssertThrowsError(try MetricsResponseDecoder.extractTodayCost(from: bad)) { error in
-            guard case AppError.malformedResponse = error as? AppError else {
+            guard let appError = error as? AppError,
+                  case .malformedResponse = appError else {
                 return XCTFail("Expected malformedResponse, got \(error)")
             }
         }

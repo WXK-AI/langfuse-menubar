@@ -33,14 +33,19 @@ targets:
         ENABLE_TESTABILITY: YES
     entitlements:
       path: LangfuseMenubar/Resources/LangfuseMenubar.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
     info:
       path: LangfuseMenubar/Resources/Info.plist
       properties:
         LSUIElement: true
         CFBundleDisplayName: Langfuse Menubar
-        CFBundleName: LangfuseMenubar
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "1"
+        CFBundleName: "$(PRODUCT_NAME)"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        LSApplicationCategoryType: public.app-category.developer-tools
+        LSMinimumSystemVersion: "$(MACOSX_DEPLOYMENT_TARGET)"
         NSHighResolutionCapable: true
         NSPrincipalClass: NSApplication
   LangfuseMenubarTests:
