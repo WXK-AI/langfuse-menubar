@@ -42,6 +42,14 @@ final class AppModel: ObservableObject {
     @Published var errorRateWarning: Double?
     @Published var testConnectionMessage: String?
     @Published var isTestingConnection: Bool = false
+    /// Toggle / draft reflecting launch-at-login enabled or user intent (e.g. awaiting approval).
+    @Published var launchAtLoginEnabled: Bool = false
+    /// Latest SMAppService-derived status for captions.
+    @Published private(set) var launchAtLoginStatus: LaunchAtLoginStatus = .unavailable
+    /// Optional caption under the launch-at-login toggle (approval / unavailable).
+    @Published private(set) var launchAtLoginStatusCaption: String?
+    /// Last error from toggling launch at login (cleared on success).
+    @Published var launchAtLoginMessage: String?
 
     /// Draft fields for Settings / Onboarding forms.
     @Published var draftDisplayName: String = ""
@@ -56,6 +64,7 @@ final class AppModel: ObservableObject {
     private let settings: SettingsStore
     private let keychain: KeychainStoreing
     private let api: LangfuseAPIClienting
+    private let launchAtLogin: LaunchAtLoginControlling
     private var refreshTask: Task<Void, Never>?
     private var timerTask: Task<Void, Never>?
     /// Bumped on each refresh start and connection save so stale in-flight work cannot apply.
@@ -64,11 +73,13 @@ final class AppModel: ObservableObject {
     init(
         settings: SettingsStore = SettingsStore(),
         keychain: KeychainStoreing = KeychainStore(),
-        api: LangfuseAPIClienting = LangfuseAPIClient()
+        api: LangfuseAPIClienting = LangfuseAPIClient(),
+        launchAtLogin: LaunchAtLoginControlling = SMAppServiceLaunchAtLoginController()
     ) {
         self.settings = settings
         self.keychain = keychain
         self.api = api
+        self.launchAtLogin = launchAtLogin
 
         let config = settings.loadConnection()
         self.connection = config
@@ -82,6 +93,7 @@ final class AppModel: ObservableObject {
         syncDraftFromConnection()
         syncWarningDraftsFromSettings()
         loadSecretIntoDraft()
+        reconcileLaunchAtLoginOnLaunch()
     }
 
     // MARK: - Lifecycle
@@ -99,7 +111,99 @@ final class AppModel: ObservableObject {
         syncWarningDraftsFromSettings()
         loadSecretIntoDraft()
         testConnectionMessage = nil
+        launchAtLoginMessage = nil
+        refreshLaunchAtLoginFromSystem()
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    // MARK: - Launch at login
+
+    /// Re-read SMAppService status and align the toggle + caption (no register/unregister).
+    func refreshLaunchAtLoginFromSystem() {
+        let status = launchAtLogin.status
+        launchAtLoginStatus = status
+        launchAtLoginEnabled = Self.toggleValue(desired: settings.launchAtLoginDesired, status: status)
+        launchAtLoginStatusCaption = Self.caption(for: status)
+    }
+
+    /// On cold launch: re-apply stored user intent when the system is out of sync.
+    func reconcileLaunchAtLoginOnLaunch() {
+        let desired = settings.launchAtLoginDesired
+        var status = launchAtLogin.status
+
+        if desired {
+            switch status {
+            case .disabled:
+                do {
+                    try launchAtLogin.setEnabled(true)
+                    status = launchAtLogin.status
+                    launchAtLoginMessage = nil
+                } catch {
+                    let mapped = AppError.map(error)
+                    launchAtLoginMessage = mapped.errorDescription
+                    // Keep desired; user may still need Login Items approval later.
+                }
+            case .enabled, .requiresApproval, .unavailable:
+                break
+            }
+        } else if status == .enabled {
+            do {
+                try launchAtLogin.setEnabled(false)
+                status = launchAtLogin.status
+                launchAtLoginMessage = nil
+            } catch {
+                let mapped = AppError.map(error)
+                launchAtLoginMessage = mapped.errorDescription
+            }
+        }
+
+        launchAtLoginStatus = status
+        launchAtLoginEnabled = Self.toggleValue(desired: desired, status: status)
+        launchAtLoginStatusCaption = Self.caption(for: status)
+    }
+
+    /// Settings toggle handler: persist intent and call SMAppService.
+    func setLaunchAtLoginEnabled(_ enabled: Bool) {
+        launchAtLoginMessage = nil
+        do {
+            try launchAtLogin.setEnabled(enabled)
+            settings.launchAtLoginDesired = enabled
+            let status = launchAtLogin.status
+            launchAtLoginStatus = status
+            // Prefer live status after success; if register leaves requiresApproval, keep toggle on.
+            launchAtLoginEnabled = Self.toggleValue(desired: enabled, status: status)
+            launchAtLoginStatusCaption = Self.caption(for: status)
+        } catch {
+            let mapped = AppError.map(error)
+            launchAtLoginMessage = mapped.errorDescription
+            // Revert toggle to system truth.
+            refreshLaunchAtLoginFromSystem()
+        }
+    }
+
+    private static func toggleValue(desired: Bool, status: LaunchAtLoginStatus) -> Bool {
+        switch status {
+        case .enabled:
+            return true
+        case .requiresApproval:
+            // Still "on" from the user's perspective until they finish Login Items approval.
+            return true
+        case .disabled:
+            return desired
+        case .unavailable:
+            return false
+        }
+    }
+
+    private static func caption(for status: LaunchAtLoginStatus) -> String? {
+        switch status {
+        case .requiresApproval:
+            return "Enable in System Settings → General → Login Items"
+        case .unavailable:
+            return "Launch at login is unavailable for this build."
+        case .enabled, .disabled:
+            return nil
+        }
     }
 
     // MARK: - Credentials

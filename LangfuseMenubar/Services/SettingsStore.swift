@@ -16,6 +16,8 @@ protocol SettingsStoreing: AnyObject {
     var p95LatencyWarningMs: Double? { get set }
     /// Error-rate warning as a **fraction** in `0...1` (UI edits as percent 0–100); `nil` = disabled.
     var errorRateWarning: Double? { get set }
+    /// User intent for SMAppService launch-at-login (reconciled on launch).
+    var launchAtLoginDesired: Bool { get set }
 }
 
 final class SettingsStore: SettingsStoreing, @unchecked Sendable {
@@ -34,6 +36,7 @@ final class SettingsStore: SettingsStoreing, @unchecked Sendable {
         static let dailyCostWarning = "dailyCostWarning"
         static let p95LatencyWarningMs = "p95LatencyWarningMs"
         static let errorRateWarning = "errorRateWarning"
+        static let launchAtLoginDesired = "launchAtLoginDesired"
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -125,6 +128,12 @@ final class SettingsStore: SettingsStoreing, @unchecked Sendable {
     var errorRateWarning: Double? {
         get { optionalDouble(for: Key.errorRateWarning) }
         set { setOptionalDouble(newValue, for: Key.errorRateWarning) }
+    }
+
+    /// User intent for launch at login via `SMAppService.mainApp`. Default `false`.
+    var launchAtLoginDesired: Bool {
+        get { defaults.bool(forKey: key(Key.launchAtLoginDesired)) }
+        set { defaults.set(newValue, forKey: key(Key.launchAtLoginDesired)) }
     }
 
     func loadConnection() -> ConnectionConfig {

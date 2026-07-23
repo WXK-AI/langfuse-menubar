@@ -22,7 +22,7 @@ xcodebuild -scheme LangfuseMenubar -configuration Debug build
 xcodebuild -scheme LangfuseMenubar -destination 'platform=macOS' test
 ```
 
-Run the app from Xcode (⌘R). It appears in the menu bar (no Dock icon by default — `LSUIElement`).
+Run the app from Xcode (⌘R). It appears in the menu bar (no Dock icon by default — `LSUIElement`). A Dock icon appears only while **Settings** is open (activation policy switches to `.regular`), then hides again when Settings closes (`.accessory`).
 
 ## What’s shown
 
@@ -46,6 +46,18 @@ Optional **warning thresholds** (Settings → Warnings): daily cost (USD), P95 l
 **Currency display** (Settings → Display): symbol (`$1.42`) or code (`USD 1.42`). Amounts are always USD from the API — presentation only, no conversion.
 
 All metrics use Metrics API v2 query variations against the same endpoint.
+
+## Launch at login
+
+Settings → **General → Launch at login** uses `SMAppService.mainApp` (no separate login-item helper target).
+
+1. Turn the toggle **on**. The app calls `SMAppService.mainApp.register()`.
+2. On first enable, macOS may require approval under **System Settings → General → Login Items**. The Settings UI shows a caption when status is `requiresApproval`.
+3. User intent is stored in preferences (`launchAtLoginDesired`) and re-applied on next launch if the system registration drifted.
+4. Turn the toggle **off** to `unregister()` and clear the desired flag.
+5. If register/unregister fails (signing/sandbox), an error caption is shown; the toggle reverts to the live system status.
+
+Requires a properly signed main app bundle for `SMAppService.mainApp` to work in practice (Debug local runs may fail register depending on codesign).
 
 ## Refresh cadence & rate-limit budgeting
 
@@ -100,8 +112,8 @@ Point the host URL at your instance base URL. The app appends `/api/public/v2/me
 | Layer | Role |
 |--------|------|
 | Models | Connection config, `DailyMetrics` / `UsageSnapshot`, menu bar metric, currency display style, errors |
-| Services | Keychain, URL normalize, date range, query builders, response decode, `DailyMetricsAssembler`, `RefreshPlanner`, `ThresholdEvaluator`, API client, formatters, settings |
-| State | `AppModel` — refresh lifecycle, rate-limit pause, stale snapshot, threshold warnings, test connection, display helpers |
+| Services | Keychain, URL normalize, date range, query builders, response decode, `DailyMetricsAssembler`, `RefreshPlanner`, `ThresholdEvaluator`, API client, formatters, settings, `LaunchAtLoginController` (`SMAppService`), `ActivationPolicyController` (Dock while Settings open) |
+| State | `AppModel` — refresh lifecycle, rate-limit pause, stale snapshot, threshold warnings, launch-at-login reconcile, test connection, display helpers |
 | Views | Menu bar label, popover dashboard, settings, onboarding |
 
 Totals refresh uses one Metrics API query (required; cost-only fallback on HTTP 400). Breakdown is a separate scheduled unit that still needs two one-dimension queries (models + levels) with shorter timeouts. Optional-query failures leave Top models and/or Errors unchanged from the last good breakdown rather than failing the whole refresh.

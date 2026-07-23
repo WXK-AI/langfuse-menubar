@@ -54,6 +54,20 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.currencyDisplayStyle, .code)
     }
 
+    func testLaunchAtLoginDesiredDefaultAndPersistence() {
+        let store = SettingsStore(defaults: defaults)
+        XCTAssertFalse(store.launchAtLoginDesired)
+
+        store.launchAtLoginDesired = true
+        XCTAssertTrue(store.launchAtLoginDesired)
+
+        let reloaded = SettingsStore(defaults: defaults)
+        XCTAssertTrue(reloaded.launchAtLoginDesired)
+
+        store.launchAtLoginDesired = false
+        XCTAssertFalse(store.launchAtLoginDesired)
+    }
+
     func testZeroThresholdIsDistinctFromNil() {
         let store = SettingsStore(defaults: defaults)
         store.dailyCostWarning = 0

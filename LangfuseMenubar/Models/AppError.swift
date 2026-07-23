@@ -13,6 +13,7 @@ enum AppError: Error, Equatable, LocalizedError, Sendable {
     case httpStatus(Int, String?)
     case malformedResponse(String)
     case keychain(String)
+    case launchAtLogin(String)
     case cancelled
     case invalidInput(String)
     case unknown(String)
@@ -42,6 +43,8 @@ enum AppError: Error, Equatable, LocalizedError, Sendable {
             return "Unexpected response from Langfuse: \(detail)"
         case .keychain(let detail):
             return "Keychain error: \(detail)"
+        case .launchAtLogin(let detail):
+            return "Could not update Launch at Login: \(detail)"
         case .cancelled:
             return "Request cancelled."
         case .invalidInput(let detail):

@@ -55,6 +55,9 @@ final class AppErrorMappingTests: XCTestCase {
         XCTAssertTrue(
             AppError.rateLimited(retryAfter: nil).errorDescription!.lowercased().contains("rate")
         )
+        XCTAssertTrue(
+            AppError.launchAtLogin("nope").errorDescription!.contains("Launch at Login")
+        )
     }
 
     func testRetryAfterDeltaSeconds() {

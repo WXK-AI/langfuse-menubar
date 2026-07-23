@@ -3,6 +3,7 @@ import SwiftUI
 /// Settings scene root — shows onboarding until credentials are saved once.
 struct SettingsRootView: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var activationPolicy: ActivationPolicyController
 
     var body: some View {
         Group {
@@ -14,7 +15,11 @@ struct SettingsRootView: View {
         }
         .frame(minWidth: 420, minHeight: 480)
         .onAppear {
+            activationPolicy.settingsDidOpen()
             model.prepareSettingsForm()
+        }
+        .onDisappear {
+            activationPolicy.settingsDidClose()
         }
     }
 }
@@ -26,6 +31,7 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            generalSection
             connectionSection
             displaySection
             warningsSection
@@ -57,6 +63,31 @@ struct SettingsView: View {
             return .secondary
         }
         return .red
+    }
+
+    private var generalSection: some View {
+        Section("General") {
+            Toggle(
+                "Launch at login",
+                isOn: Binding(
+                    get: { model.launchAtLoginEnabled },
+                    set: { model.setLaunchAtLoginEnabled($0) }
+                )
+            )
+            .disabled(model.launchAtLoginStatus == .unavailable)
+            .help("Start Langfuse Menubar automatically when you log in to your Mac.")
+
+            if let caption = model.launchAtLoginStatusCaption {
+                Text(caption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if let message = model.launchAtLoginMessage {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+            }
+        }
     }
 
     private var connectionSection: some View {
