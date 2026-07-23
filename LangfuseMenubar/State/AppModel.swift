@@ -6,6 +6,8 @@ enum ConnectionStatus: Equatable, Sendable {
     case loading
     case ok
     case error(String)
+    /// Automatic refresh paused until `until` due to HTTP 429.
+    case rateLimited(until: Date)
 
     var label: String {
         switch self {
@@ -13,6 +15,8 @@ enum ConnectionStatus: Equatable, Sendable {
         case .loading: return "Refreshing…"
         case .ok: return "Connected"
         case .error(let message): return message
+        case .rateLimited:
+            return "Rate limited — retrying later"
         }
     }
 }
@@ -24,6 +28,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var isStale: Bool = false
     @Published private(set) var status: ConnectionStatus = .idle
     @Published private(set) var lastErrorMessage: String?
+    /// When automatic refreshes may resume after a 429. Nil = not paused.
+    @Published private(set) var rateLimitedUntil: Date?
     @Published var hasCompletedOnboarding: Bool
     @Published var menuBarMetric: MenuBarMetric
     @Published var refreshInterval: RefreshInterval
@@ -66,7 +72,8 @@ final class AppModel: ObservableObject {
 
     func onAppear() {
         if hasCompletedOnboarding, hasStoredCredentials {
-            refresh()
+            // First successful connection path after launch: force breakdown once.
+            refresh(forceBreakdown: true)
             startTimer()
         }
     }
@@ -146,7 +153,8 @@ final class AppModel: ObservableObject {
         hasCompletedOnboarding = true
         testConnectionMessage = "Saved."
         restartTimer()
-        invalidateAndRefresh()
+        // Credentials save: force breakdown on first successful connection after save.
+        invalidateAndRefresh(forceBreakdown: true)
     }
 
     // MARK: - Test connection
@@ -185,14 +193,21 @@ final class AppModel: ObservableObject {
     // MARK: - Refresh
 
     /// Cancel any in-flight refresh, bump generation so stale results are ignored, then refresh.
-    func invalidateAndRefresh() {
+    func invalidateAndRefresh(forceBreakdown: Bool = true) {
         // refresh() cancels + bumps generation; clear handle so a new Task is always installed.
         refreshTask?.cancel()
         refreshTask = nil
-        refresh()
+        refresh(forceBreakdown: forceBreakdown)
     }
 
+    /// Manual Refresh button path: always totals + breakdown.
     func refresh() {
+        refresh(forceBreakdown: true)
+    }
+
+    /// - Parameter forceBreakdown: When true (manual / save / launch), always include breakdown.
+    ///   Timer path passes false so breakdown is at most hourly.
+    func refresh(forceBreakdown: Bool) {
         // Always cancel previous work and bump generation first so stale results cannot apply,
         // even if this call bails out on missing credentials.
         refreshTask?.cancel()
@@ -210,6 +225,12 @@ final class AppModel: ObservableObject {
         let host = connection.hostString
         let publicKey = connection.publicKey
         let hostForSnapshot = host
+        let includeBreakdown = RefreshPlanner.shouldFetchBreakdown(
+            now: Date(),
+            lastBreakdown: snapshot.breakdownRefreshedAt,
+            force: forceBreakdown
+        )
+        let options = MetricsFetchOptions(includeBreakdown: includeBreakdown)
 
         refreshTask = Task { [weak self] in
             guard let self else { return }
@@ -218,16 +239,22 @@ final class AppModel: ObservableObject {
                     host: host,
                     publicKey: publicKey,
                     secretKey: secret,
-                    now: Date()
+                    now: Date(),
+                    options: options
                 )
                 await MainActor.run {
                     guard generation == self.refreshGeneration else { return }
-                    self.snapshot = UsageSnapshot(
-                        metrics: metrics,
-                        refreshedAt: Date(),
-                        hostString: hostForSnapshot
+                    let now = Date()
+                    var next = self.snapshot
+                    next.mergeFetchResult(
+                        metrics,
+                        includeBreakdown: includeBreakdown,
+                        hostString: hostForSnapshot,
+                        at: now
                     )
+                    self.snapshot = next
                     self.isStale = false
+                    self.rateLimitedUntil = nil
                     self.status = .ok
                     self.lastErrorMessage = nil
                 }
@@ -237,6 +264,17 @@ final class AppModel: ObservableObject {
                     guard generation == self.refreshGeneration else { return }
                     if case .cancelled = mapped {
                         self.finishRefreshCancelled()
+                        return
+                    }
+                    if case .rateLimited(let retryAfter) = mapped {
+                        let until = retryAfter ?? Date().addingTimeInterval(RetryAfterParser.defaultPause)
+                        self.rateLimitedUntil = until
+                        // Keep last successful snapshot; mark stale if we had data.
+                        if self.snapshot.refreshedAt != .distantPast {
+                            self.isStale = true
+                        }
+                        self.status = .rateLimited(until: until)
+                        self.lastErrorMessage = ConnectionStatus.rateLimited(until: until).label
                         return
                     }
                     // Keep last successful snapshot; mark stale.
@@ -252,7 +290,15 @@ final class AppModel: ObservableObject {
 
     private func finishRefreshCancelled() {
         if case .loading = status {
-            status = snapshot.refreshedAt == .distantPast ? .idle : (isStale ? .error(lastErrorMessage ?? "Stale") : .ok)
+            if let until = rateLimitedUntil, Date() < until {
+                status = .rateLimited(until: until)
+            } else if snapshot.refreshedAt == .distantPast {
+                status = .idle
+            } else if isStale {
+                status = .error(lastErrorMessage ?? "Stale")
+            } else {
+                status = .ok
+            }
         }
     }
 
@@ -266,7 +312,16 @@ final class AppModel: ObservableObject {
                 try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
                 guard !Task.isCancelled else { break }
                 await MainActor.run {
-                    self?.refresh()
+                    guard let self else { return }
+                    // Auto path: pause while rate-limited; totals always when due; breakdown hourly.
+                    let now = Date()
+                    guard RefreshPlanner.shouldRunAutomaticRefresh(
+                        now: now,
+                        rateLimitedUntil: self.rateLimitedUntil
+                    ) else {
+                        return
+                    }
+                    self.refresh(forceBreakdown: false)
                 }
             }
         }
@@ -308,6 +363,17 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: - Display helpers
+
+    var isRateLimited: Bool {
+        if case .rateLimited = status { return true }
+        if let until = rateLimitedUntil, Date() < until { return true }
+        return false
+    }
+
+    var rateLimitCaption: String? {
+        guard isRateLimited else { return nil }
+        return "Rate limited — retrying later"
+    }
 
     var menuBarTitle: String {
         switch menuBarMetric {

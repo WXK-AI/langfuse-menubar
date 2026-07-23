@@ -42,9 +42,16 @@ final class LangfuseAPIClientTests: XCTestCase {
         return "other"
     }
 
-    private func okResponse(for request: URLRequest, body: String, status: Int = 200) throws -> (HTTPURLResponse, Data) {
+    private func okResponse(
+        for request: URLRequest,
+        body: String,
+        status: Int = 200,
+        headers: [String: String]? = nil
+    ) throws -> (HTTPURLResponse, Data) {
         let url = try XCTUnwrap(request.url)
-        let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil))
+        let response = try XCTUnwrap(
+            HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)
+        )
         return (response, Data(body.utf8))
     }
 
@@ -79,7 +86,8 @@ final class LangfuseAPIClientTests: XCTestCase {
             host: "https://example.test",
             publicKey: "pk",
             secretKey: "sk",
-            now: Date(timeIntervalSince1970: 1_700_000_000)
+            now: Date(timeIntervalSince1970: 1_700_000_000),
+            options: .full
         )
 
         XCTAssertEqual(metrics.totalCost!, 1.5, accuracy: 0.0001)
@@ -91,6 +99,80 @@ final class LangfuseAPIClientTests: XCTestCase {
         XCTAssertTrue(seen.contains("models"))
         XCTAssertTrue(seen.contains("levels"))
         XCTAssertEqual(Set(seen).count, 3)
+        XCTAssertEqual(metrics.modelsQuerySucceeded, true)
+        XCTAssertEqual(metrics.levelsQuerySucceeded, true)
+        XCTAssertNotNil(metrics.breakdownRefreshedAt)
+    }
+
+    func testFetchTotalsOnlyIssuesOneRequest() async throws {
+        var seen: [String] = []
+        URLProtocolMock.requestHandler = { [weak self] request in
+            guard let self else { throw URLError(.cancelled) }
+            let kind = self.classify(request)
+            seen.append(kind)
+            return try self.okResponse(
+                for: request,
+                body: #"{"data":[{"sum_totalCost":"1.0","sum_totalTokens":10,"count_count":"1","avg_latency":1,"p95_latency":2}]}"#
+            )
+        }
+
+        let metrics = try await client.fetchDailyMetrics(
+            host: "https://example.test",
+            publicKey: "pk",
+            secretKey: "sk",
+            now: Date(timeIntervalSince1970: 1_700_000_000),
+            options: .totalsOnly
+        )
+
+        XCTAssertEqual(seen.count, 1)
+        XCTAssertEqual(seen.first, "totals")
+        XCTAssertEqual(metrics.totalCost!, 1.0, accuracy: 0.0001)
+        XCTAssertTrue(metrics.topModels.isEmpty)
+        XCTAssertNil(metrics.errorCount)
+        XCTAssertNil(metrics.breakdownRefreshedAt)
+        XCTAssertNil(metrics.modelsQuerySucceeded)
+        XCTAssertNil(metrics.levelsQuerySucceeded)
+    }
+
+    func testTestConnectionIssuesExactlyOneRequest() async throws {
+        var count = 0
+        URLProtocolMock.requestHandler = { [weak self] request in
+            guard let self else { throw URLError(.cancelled) }
+            count += 1
+            return try self.okResponse(
+                for: request,
+                body: #"{"data":[{"sum_totalCost":"0.1","sum_totalTokens":1,"count_count":"1","avg_latency":1,"p95_latency":1}]}"#
+            )
+        }
+
+        try await client.testConnection(
+            host: "https://example.test",
+            publicKey: "pk",
+            secretKey: "sk"
+        )
+
+        XCTAssertEqual(count, 1)
+    }
+
+    func testFetchWithBreakdownIssuesThreeRequests() async throws {
+        var seen: [String] = []
+        URLProtocolMock.requestHandler = { [weak self] request in
+            guard let self else { throw URLError(.cancelled) }
+            let kind = self.classify(request)
+            seen.append(kind)
+            return try self.okResponse(for: request, body: #"{"data":[]}"#)
+        }
+
+        _ = try await client.fetchDailyMetrics(
+            host: "https://example.test",
+            publicKey: "pk",
+            secretKey: "sk",
+            now: Date(timeIntervalSince1970: 1_700_000_000),
+            options: .full
+        )
+
+        XCTAssertEqual(seen.count, 3)
+        XCTAssertEqual(Set(seen), Set(["totals", "models", "levels"]))
     }
 
     func testModelsFailureStillReturnsTotals() async throws {
@@ -118,12 +200,15 @@ final class LangfuseAPIClientTests: XCTestCase {
             host: "https://example.test",
             publicKey: "pk",
             secretKey: "sk",
-            now: Date(timeIntervalSince1970: 1_700_000_000)
+            now: Date(timeIntervalSince1970: 1_700_000_000),
+            options: .full
         )
 
         XCTAssertEqual(metrics.totalCost!, 2.0, accuracy: 0.0001)
         XCTAssertTrue(metrics.topModels.isEmpty)
         XCTAssertEqual(metrics.errorCount!, 1, accuracy: 0.0001)
+        XCTAssertEqual(metrics.modelsQuerySucceeded, false)
+        XCTAssertEqual(metrics.levelsQuerySucceeded, true)
     }
 
     func testLevelsFailureLeavesErrorCountNil() async throws {
@@ -148,11 +233,14 @@ final class LangfuseAPIClientTests: XCTestCase {
             host: "https://example.test",
             publicKey: "pk",
             secretKey: "sk",
-            now: Date(timeIntervalSince1970: 1_700_000_000)
+            now: Date(timeIntervalSince1970: 1_700_000_000),
+            options: .full
         )
 
         XCTAssertEqual(metrics.totalCost!, 0.25, accuracy: 0.0001)
         XCTAssertNil(metrics.errorCount)
+        XCTAssertEqual(metrics.modelsQuerySucceeded, true)
+        XCTAssertEqual(metrics.levelsQuerySucceeded, false)
     }
 
     func testInvalidJSONOnTotalsThrowsMalformed() async {
@@ -171,7 +259,8 @@ final class LangfuseAPIClientTests: XCTestCase {
                 host: "https://example.test",
                 publicKey: "pk",
                 secretKey: "sk",
-                now: Date(timeIntervalSince1970: 1_700_000_000)
+                now: Date(timeIntervalSince1970: 1_700_000_000),
+                options: .totalsOnly
             )
             XCTFail("Expected throw")
         } catch {
@@ -208,7 +297,8 @@ final class LangfuseAPIClientTests: XCTestCase {
             host: "https://example.test",
             publicKey: "pk",
             secretKey: "sk",
-            now: Date(timeIntervalSince1970: 1_700_000_000)
+            now: Date(timeIntervalSince1970: 1_700_000_000),
+            options: .full
         )
 
         XCTAssertEqual(totalsHits, 1)
@@ -219,5 +309,67 @@ final class LangfuseAPIClientTests: XCTestCase {
         XCTAssertNil(metrics.observationCount)
         XCTAssertNil(metrics.avgLatencyMs)
         XCTAssertNil(metrics.p95LatencyMs)
+    }
+
+    func test429WithRetryAfterThrowsRateLimited() async {
+        let before = Date()
+        URLProtocolMock.requestHandler = { [weak self] request in
+            guard let self else { throw URLError(.cancelled) }
+            return try self.okResponse(
+                for: request,
+                body: "slow down",
+                status: 429,
+                headers: ["Retry-After": "90"]
+            )
+        }
+
+        do {
+            _ = try await client.fetchDailyMetrics(
+                host: "https://example.test",
+                publicKey: "pk",
+                secretKey: "sk",
+                now: Date(timeIntervalSince1970: 1_700_000_000),
+                options: .totalsOnly
+            )
+            XCTFail("Expected throw")
+        } catch {
+            let mapped = AppError.map(error)
+            guard case .rateLimited(let retryAfter) = mapped else {
+                return XCTFail("Expected rateLimited, got \(mapped)")
+            }
+            let after = Date()
+            let resume = try! XCTUnwrap(retryAfter)
+            // Resume should be ~90s from request time.
+            XCTAssertGreaterThanOrEqual(resume.timeIntervalSince(before), 89)
+            XCTAssertLessThanOrEqual(resume.timeIntervalSince(after), 91)
+        }
+    }
+
+    func test429WithoutRetryAfterUsesDefaultPause() async {
+        let before = Date()
+        URLProtocolMock.requestHandler = { [weak self] request in
+            guard let self else { throw URLError(.cancelled) }
+            return try self.okResponse(for: request, body: "nope", status: 429)
+        }
+
+        do {
+            _ = try await client.fetchDailyMetrics(
+                host: "https://example.test",
+                publicKey: "pk",
+                secretKey: "sk",
+                now: Date(timeIntervalSince1970: 1_700_000_000),
+                options: .totalsOnly
+            )
+            XCTFail("Expected throw")
+        } catch {
+            let mapped = AppError.map(error)
+            guard case .rateLimited(let retryAfter) = mapped else {
+                return XCTFail("Expected rateLimited, got \(mapped)")
+            }
+            let resume = try! XCTUnwrap(retryAfter)
+            let delta = resume.timeIntervalSince(before)
+            XCTAssertGreaterThanOrEqual(delta, RetryAfterParser.defaultPause - 2)
+            XCTAssertLessThanOrEqual(delta, RetryAfterParser.defaultPause + 2)
+        }
     }
 }

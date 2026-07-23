@@ -81,7 +81,8 @@ final class SettingsStore: SettingsStoreing, @unchecked Sendable {
             if let minutes, let interval = RefreshInterval(rawValue: minutes) {
                 return interval
             }
-            return .five
+            // Default 30 minutes when unset — ~72 totals requests/day at default cadence.
+            return .default
         }
         set { defaults.set(newValue.rawValue, forKey: key(Key.refreshInterval)) }
     }

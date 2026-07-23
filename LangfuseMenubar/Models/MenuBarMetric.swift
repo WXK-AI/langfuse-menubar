@@ -19,12 +19,17 @@ enum MenuBarMetric: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// How often to poll Langfuse (minutes).
+/// How often to poll Langfuse totals (minutes).
+/// Default is 30 minutes to stay well under Metrics API rate budgets.
+/// Breakdown (top models + errors) is refreshed on a separate hourly cadence.
 enum RefreshInterval: Int, CaseIterable, Identifiable, Sendable {
     case one = 1
     case five = 5
     case fifteen = 15
     case thirty = 30
+
+    /// Default when preference key is missing.
+    static let `default`: RefreshInterval = .thirty
 
     var id: Int { rawValue }
 

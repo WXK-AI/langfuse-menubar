@@ -7,7 +7,8 @@ enum AppError: Error, Equatable, LocalizedError, Sendable {
     case unauthorized
     case forbidden
     case notFound
-    case rateLimited
+    /// HTTP 429. `retryAfter` is when automatic refresh may resume (from Retry-After or a default).
+    case rateLimited(retryAfter: Date?)
     case network(String)
     case httpStatus(Int, String?)
     case malformedResponse(String)
@@ -48,7 +49,7 @@ enum AppError: Error, Equatable, LocalizedError, Sendable {
     }
 
     /// Map URLSession / HTTP outcomes to stable app errors (no secrets in messages).
-    static func mapHTTP(statusCode: Int, bodySnippet: String? = nil) -> AppError {
+    static func mapHTTP(statusCode: Int, bodySnippet: String? = nil, retryAfter: Date? = nil) -> AppError {
         switch statusCode {
         case 401:
             return .unauthorized
@@ -57,7 +58,7 @@ enum AppError: Error, Equatable, LocalizedError, Sendable {
         case 404:
             return .notFound
         case 429:
-            return .rateLimited
+            return .rateLimited(retryAfter: retryAfter)
         default:
             return .httpStatus(statusCode, bodySnippet)
         }
@@ -84,5 +85,47 @@ enum AppError: Error, Equatable, LocalizedError, Sendable {
             return .cancelled
         }
         return .unknown(error.localizedDescription)
+    }
+}
+
+// MARK: - Retry-After parsing
+
+enum RetryAfterParser {
+    /// Default automatic pause when 429 has no usable Retry-After header.
+    static let defaultPause: TimeInterval = 15 * 60
+
+    /// Parse a Retry-After header value (delta-seconds or HTTP-date) into an absolute resume time.
+    /// Returns nil when the header is missing or unparseable.
+    static func resumeDate(from headerValue: String?, now: Date = Date()) -> Date? {
+        guard let raw = headerValue?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+
+        // Delta-seconds (integer)
+        if let seconds = TimeInterval(raw), seconds >= 0 {
+            return now.addingTimeInterval(seconds)
+        }
+
+        // HTTP-date (IMF-fix1123)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE',' dd MMM yyyy HH':'mm':'ss zzz"
+        if let date = formatter.date(from: raw) {
+            return date
+        }
+
+        // Alternate common form without day name
+        formatter.dateFormat = "dd MMM yyyy HH':'mm':'ss zzz"
+        if let date = formatter.date(from: raw) {
+            return date
+        }
+
+        return nil
+    }
+
+    /// Effective resume time: parsed header, else `now + defaultPause`.
+    static func effectiveResumeAt(headerValue: String?, now: Date = Date()) -> Date {
+        resumeDate(from: headerValue, now: now) ?? now.addingTimeInterval(defaultPause)
     }
 }

@@ -9,6 +9,16 @@ struct DailyMetrics: Equatable, Sendable {
     var p95LatencyMs: Double?
     var errorCount: Double?
     var topModels: [ModelCost]
+    /// When totals fields were last successfully refreshed.
+    var totalsRefreshedAt: Date
+    /// When breakdown fields (topModels + errorCount) were last successfully refreshed.
+    var breakdownRefreshedAt: Date?
+
+    /// Transient fetch metadata: models secondary query decoded (nil = not attempted).
+    /// Not meaningful in stored snapshots after merge.
+    var modelsQuerySucceeded: Bool?
+    /// Transient fetch metadata: levels secondary query decoded (nil = not attempted).
+    var levelsQuerySucceeded: Bool?
 
     init(
         totalCost: Double? = nil,
@@ -17,7 +27,11 @@ struct DailyMetrics: Equatable, Sendable {
         avgLatencyMs: Double? = nil,
         p95LatencyMs: Double? = nil,
         errorCount: Double? = nil,
-        topModels: [ModelCost] = []
+        topModels: [ModelCost] = [],
+        totalsRefreshedAt: Date = Date(),
+        breakdownRefreshedAt: Date? = nil,
+        modelsQuerySucceeded: Bool? = nil,
+        levelsQuerySucceeded: Bool? = nil
     ) {
         self.totalCost = totalCost
         self.totalTokens = totalTokens
@@ -26,9 +40,19 @@ struct DailyMetrics: Equatable, Sendable {
         self.p95LatencyMs = p95LatencyMs
         self.errorCount = errorCount
         self.topModels = topModels
+        self.totalsRefreshedAt = totalsRefreshedAt
+        self.breakdownRefreshedAt = breakdownRefreshedAt
+        self.modelsQuerySucceeded = modelsQuerySucceeded
+        self.levelsQuerySucceeded = levelsQuerySucceeded
     }
 
-    static let empty = DailyMetrics()
+    static let empty = DailyMetrics(totalsRefreshedAt: .distantPast, breakdownRefreshedAt: nil)
+
+    /// Drop transient fetch flags after merging into a stored snapshot.
+    mutating func clearFetchMetadata() {
+        modelsQuerySucceeded = nil
+        levelsQuerySucceeded = nil
+    }
 }
 
 /// One entry in the top-models-by-cost list.
@@ -36,4 +60,23 @@ struct ModelCost: Equatable, Sendable, Identifiable {
     var id: String { name }
     let name: String
     let cost: Double
+}
+
+/// Top models + error count from secondary Metrics queries.
+struct BreakdownMetrics: Equatable, Sendable {
+    var topModels: [ModelCost]
+    var errorCount: Double?
+    var refreshedAt: Date
+
+    init(
+        topModels: [ModelCost] = [],
+        errorCount: Double? = nil,
+        refreshedAt: Date = Date()
+    ) {
+        self.topModels = topModels
+        self.errorCount = errorCount
+        self.refreshedAt = refreshedAt
+    }
+
+    static let empty = BreakdownMetrics(refreshedAt: .distantPast)
 }

@@ -1,13 +1,47 @@
 import Foundation
 
+/// Options controlling which Metrics API queries a single fetch issues.
+struct MetricsFetchOptions: Sendable, Equatable {
+    /// When true, also run the breakdown pack (cost-by-model + count-by-level).
+    /// Langfuse Metrics API v2 allows one dimensions set per query, so breakdown
+    /// still needs two HTTP requests (models + levels), fired together when due.
+    var includeBreakdown: Bool
+
+    init(includeBreakdown: Bool = true) {
+        self.includeBreakdown = includeBreakdown
+    }
+
+    static let totalsOnly = MetricsFetchOptions(includeBreakdown: false)
+    static let full = MetricsFetchOptions(includeBreakdown: true)
+}
+
 protocol LangfuseAPIClienting: Sendable {
     func testConnection(host: String, publicKey: String, secretKey: String) async throws
     func fetchDailyMetrics(
         host: String,
         publicKey: String,
         secretKey: String,
-        now: Date
+        now: Date,
+        options: MetricsFetchOptions
     ) async throws -> DailyMetrics
+}
+
+extension LangfuseAPIClienting {
+    /// Convenience: full pack (totals + breakdown). Prefer explicit options at call sites.
+    func fetchDailyMetrics(
+        host: String,
+        publicKey: String,
+        secretKey: String,
+        now: Date
+    ) async throws -> DailyMetrics {
+        try await fetchDailyMetrics(
+            host: host,
+            publicKey: publicKey,
+            secretKey: secretKey,
+            now: now,
+            options: .full
+        )
+    }
 }
 
 struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
@@ -22,13 +56,14 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
         self.urlSession = urlSession
     }
 
+    /// Lightweight connection check: one totals request only (no models/levels).
     func testConnection(host: String, publicKey: String, secretKey: String) async throws {
-        // Same primary path as production refresh (daily totals query).
         _ = try await fetchDailyMetrics(
             host: host,
             publicKey: publicKey,
             secretKey: secretKey,
-            now: Date()
+            now: Date(),
+            options: .totalsOnly
         )
     }
 
@@ -36,7 +71,8 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
         host: String,
         publicKey: String,
         secretKey: String,
-        now: Date = Date()
+        now: Date = Date(),
+        options: MetricsFetchOptions = .full
     ) async throws -> DailyMetrics {
         let baseURL = try HostURLNormalizer.normalize(host)
         let metricsURL = HostURLNormalizer.metricsURL(host: baseURL)
@@ -45,31 +81,8 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
         let totalsQuery = try MetricsQueryBuilder.encodeToJSONString(
             MetricsQueryBuilder.dailyTotalsQuery(from: bounds.start, to: bounds.end)
         )
-        let modelsQuery = try MetricsQueryBuilder.encodeToJSONString(
-            MetricsQueryBuilder.costByModelQuery(from: bounds.start, to: bounds.end)
-        )
-        let levelsQuery = try MetricsQueryBuilder.encodeToJSONString(
-            MetricsQueryBuilder.countByLevelQuery(from: bounds.start, to: bounds.end)
-        )
 
-        // Models + levels are best-effort (shorter timeout); failure → nil → empty/partial pack.
-        async let modelsDataOptional: Data? = try? await performMetricsRequest(
-            metricsURL: metricsURL,
-            queryJSON: modelsQuery,
-            publicKey: publicKey,
-            secretKey: secretKey,
-            timeout: Self.optionalTimeout
-        )
-        async let levelsDataOptional: Data? = try? await performMetricsRequest(
-            metricsURL: metricsURL,
-            queryJSON: levelsQuery,
-            publicKey: publicKey,
-            secretKey: secretKey,
-            timeout: Self.optionalTimeout
-        )
-
-        // Totals are required. On 400 from multi-metric (older self-hosted), fall back once
-        // to cost-only so the menubar cost still works.
+        // Totals first so a 429/error does not spend breakdown quota.
         let totals: MetricsResponse
         do {
             let tData = try await performMetricsRequest(
@@ -83,6 +96,7 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
         } catch {
             let mapped = AppError.map(error)
             guard case .httpStatus(400, _) = mapped else { throw mapped }
+            // On 400 from multi-metric (older self-hosted), fall back once to cost-only.
             let costOnlyQuery = try MetricsQueryBuilder.encodeToJSONString(
                 MetricsQueryBuilder.todayCostQuery(from: bounds.start, to: bounds.end)
             )
@@ -96,24 +110,55 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
             totals = try MetricsResponseDecoder.decode(costData)
         }
 
-        let mData = await modelsDataOptional
-        let lData = await levelsDataOptional
-
+        // Breakdown pack: two separate one-dimension queries (API cannot combine dimensions).
+        // Fired together with async let only when includeBreakdown is true.
         let models: MetricsResponse?
-        if let mData {
-            models = try? MetricsResponseDecoder.decode(mData)
+        let levels: MetricsResponse?
+        if options.includeBreakdown {
+            let modelsQuery = try MetricsQueryBuilder.encodeToJSONString(
+                MetricsQueryBuilder.costByModelQuery(from: bounds.start, to: bounds.end)
+            )
+            let levelsQuery = try MetricsQueryBuilder.encodeToJSONString(
+                MetricsQueryBuilder.countByLevelQuery(from: bounds.start, to: bounds.end)
+            )
+            async let modelsDataOptional: Data? = try? await performMetricsRequest(
+                metricsURL: metricsURL,
+                queryJSON: modelsQuery,
+                publicKey: publicKey,
+                secretKey: secretKey,
+                timeout: Self.optionalTimeout
+            )
+            async let levelsDataOptional: Data? = try? await performMetricsRequest(
+                metricsURL: metricsURL,
+                queryJSON: levelsQuery,
+                publicKey: publicKey,
+                secretKey: secretKey,
+                timeout: Self.optionalTimeout
+            )
+            let mData = await modelsDataOptional
+            let lData = await levelsDataOptional
+            if let mData {
+                models = try? MetricsResponseDecoder.decode(mData)
+            } else {
+                models = nil
+            }
+            if let lData {
+                levels = try? MetricsResponseDecoder.decode(lData)
+            } else {
+                levels = nil
+            }
         } else {
             models = nil
-        }
-
-        let levels: MetricsResponse?
-        if let lData {
-            levels = try? MetricsResponseDecoder.decode(lData)
-        } else {
             levels = nil
         }
 
-        return DailyMetricsAssembler.assemble(totals: totals, models: models, levels: levels)
+        return DailyMetricsAssembler.assemble(
+            totals: totals,
+            models: models,
+            levels: levels,
+            includeBreakdown: options.includeBreakdown,
+            now: now
+        )
     }
 
     // MARK: - HTTP
@@ -153,6 +198,11 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
         }
 
         guard (200..<300).contains(http.statusCode) else {
+            if http.statusCode == 429 {
+                let header = http.value(forHTTPHeaderField: "Retry-After")
+                let resumeAt = RetryAfterParser.effectiveResumeAt(headerValue: header)
+                throw AppError.rateLimited(retryAfter: resumeAt)
+            }
             // Do not include body content that might leak internals; map status only.
             throw AppError.mapHTTP(statusCode: http.statusCode)
         }

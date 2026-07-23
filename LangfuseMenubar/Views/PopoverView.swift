@@ -34,6 +34,11 @@ struct PopoverView: View {
                     .font(.caption)
                     .foregroundStyle(.orange)
             }
+            if let caption = model.rateLimitCaption {
+                Text(caption)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
             if case .error(let message) = model.status, !model.isStale || model.snapshot.refreshedAt == .distantPast {
                 Text(message)
                     .font(.caption)
@@ -61,6 +66,11 @@ struct PopoverView: View {
                 .labelStyle(.iconOnly)
                 .foregroundStyle(.orange)
                 .accessibilityLabel("Error")
+        case .rateLimited:
+            Label("Rate limited", systemImage: "clock.badge.exclamationmark")
+                .labelStyle(.iconOnly)
+                .foregroundStyle(.orange)
+                .accessibilityLabel("Rate limited")
         case .idle:
             Label("Idle", systemImage: "circle")
                 .labelStyle(.iconOnly)
@@ -138,6 +148,7 @@ struct PopoverView: View {
             .buttonStyle(.bordered)
             .disabled({
                 if case .loading = model.status { return true }
+                // Manual refresh is allowed while rate-limited (may extend pause if still 429).
                 return false
             }())
             .keyboardShortcut("r", modifiers: .command)

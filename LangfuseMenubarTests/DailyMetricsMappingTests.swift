@@ -24,6 +24,9 @@ final class DailyMetricsMappingTests: XCTestCase {
         XCTAssertEqual(metrics.topModels[0].cost, 0.90, accuracy: 0.0001)
         XCTAssertEqual(metrics.topModels[1].name, "claude-3-5-sonnet")
         XCTAssertEqual(metrics.topModels[2].name, "gpt-4o-mini")
+        XCTAssertEqual(metrics.modelsQuerySucceeded, true)
+        XCTAssertEqual(metrics.levelsQuerySucceeded, true)
+        XCTAssertNotNil(metrics.breakdownRefreshedAt)
     }
 
     func testNilLevelsLeavesErrorCountNil() throws {
@@ -35,6 +38,9 @@ final class DailyMetricsMappingTests: XCTestCase {
         XCTAssertNil(metrics.errorCount)
         XCTAssertTrue(metrics.topModels.isEmpty)
         XCTAssertEqual(metrics.totalCost!, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(metrics.modelsQuerySucceeded, false)
+        XCTAssertEqual(metrics.levelsQuerySucceeded, false)
+        XCTAssertNil(metrics.breakdownRefreshedAt)
     }
 
     func testNilModelsYieldsEmptyTopModels() throws {
@@ -52,6 +58,7 @@ final class DailyMetricsMappingTests: XCTestCase {
         let metrics = DailyMetricsAssembler.assemble(totals: totals, models: nil, levels: levels)
 
         XCTAssertEqual(metrics.errorCount!, 0, accuracy: 0.0001)
+        XCTAssertEqual(metrics.levelsQuerySucceeded, true)
     }
 
     func testEmptyTotalsData() throws {
@@ -83,5 +90,134 @@ final class DailyMetricsMappingTests: XCTestCase {
         let snapshot = UsageSnapshot(metrics: metrics, refreshedAt: Date(), hostString: "https://example.test")
         XCTAssertEqual(snapshot.todayCost!, 2.25, accuracy: 0.0001)
         XCTAssertEqual(UsageSnapshot.empty.todayCost, nil)
+    }
+
+    func testAssembleTotalsOnlyLeavesBreakdownNil() throws {
+        let totals = try MetricsResponseDecoder.decode(
+            Data(#"{"data":[{"sum_totalCost":"1","sum_totalTokens":2,"count_count":"3","avg_latency":4,"p95_latency":5}]}"#.utf8)
+        )
+        let metrics = DailyMetricsAssembler.assemble(
+            totals: totals,
+            models: nil,
+            levels: nil,
+            includeBreakdown: false,
+            now: Date(timeIntervalSince1970: 100)
+        )
+        XCTAssertEqual(metrics.totalCost!, 1, accuracy: 0.0001)
+        XCTAssertTrue(metrics.topModels.isEmpty)
+        XCTAssertNil(metrics.errorCount)
+        XCTAssertNil(metrics.breakdownRefreshedAt)
+        XCTAssertEqual(metrics.totalsRefreshedAt, Date(timeIntervalSince1970: 100))
+    }
+
+    func testMergePreservesBreakdownWhenTotalsOnly() throws {
+        let previous = DailyMetrics(
+            totalCost: 1,
+            totalTokens: 10,
+            observationCount: 2,
+            avgLatencyMs: 5,
+            p95LatencyMs: 9,
+            errorCount: 3,
+            topModels: [ModelCost(name: "gpt-4o", cost: 1.0)],
+            totalsRefreshedAt: Date(timeIntervalSince1970: 50),
+            breakdownRefreshedAt: Date(timeIntervalSince1970: 50)
+        )
+        let fetched = DailyMetrics(
+            totalCost: 9,
+            totalTokens: 99,
+            observationCount: 8,
+            avgLatencyMs: 1,
+            p95LatencyMs: 2,
+            errorCount: nil,
+            topModels: [],
+            totalsRefreshedAt: Date(timeIntervalSince1970: 200),
+            breakdownRefreshedAt: nil
+        )
+
+        let merged = DailyMetricsAssembler.merge(
+            previous: previous,
+            fetched: fetched,
+            includeBreakdown: false,
+            at: Date(timeIntervalSince1970: 200)
+        )
+
+        XCTAssertEqual(merged.totalCost!, 9, accuracy: 0.0001)
+        XCTAssertEqual(merged.totalTokens!, 99, accuracy: 0.0001)
+        XCTAssertEqual(merged.errorCount!, 3, accuracy: 0.0001)
+        XCTAssertEqual(merged.topModels.map(\.name), ["gpt-4o"])
+        XCTAssertEqual(merged.breakdownRefreshedAt, Date(timeIntervalSince1970: 50))
+        XCTAssertEqual(merged.totalsRefreshedAt, Date(timeIntervalSince1970: 200))
+    }
+
+    func testMergePartialBreakdownKeepsPriorOnSecondaryFailure() throws {
+        let previous = DailyMetrics(
+            totalCost: 1,
+            errorCount: 7,
+            topModels: [ModelCost(name: "kept", cost: 2)],
+            totalsRefreshedAt: Date(timeIntervalSince1970: 10),
+            breakdownRefreshedAt: Date(timeIntervalSince1970: 10)
+        )
+        // Models failed, levels succeeded with 0 errors.
+        let fetched = DailyMetrics(
+            totalCost: 5,
+            errorCount: 0,
+            topModels: [],
+            totalsRefreshedAt: Date(timeIntervalSince1970: 300),
+            breakdownRefreshedAt: Date(timeIntervalSince1970: 300),
+            modelsQuerySucceeded: false,
+            levelsQuerySucceeded: true
+        )
+
+        let merged = DailyMetricsAssembler.merge(
+            previous: previous,
+            fetched: fetched,
+            includeBreakdown: true,
+            at: Date(timeIntervalSince1970: 300)
+        )
+
+        XCTAssertEqual(merged.totalCost!, 5, accuracy: 0.0001)
+        XCTAssertEqual(merged.topModels.map(\.name), ["kept"])
+        XCTAssertEqual(merged.errorCount!, 0, accuracy: 0.0001)
+        XCTAssertEqual(merged.breakdownRefreshedAt, Date(timeIntervalSince1970: 300))
+        XCTAssertNil(merged.modelsQuerySucceeded)
+        XCTAssertNil(merged.levelsQuerySucceeded)
+    }
+
+    func testSnapshotMergeIndependentTimestamps() {
+        var snapshot = UsageSnapshot(
+            metrics: DailyMetrics(
+                totalCost: 1,
+                errorCount: 2,
+                topModels: [ModelCost(name: "m", cost: 1)],
+                totalsRefreshedAt: Date(timeIntervalSince1970: 10),
+                breakdownRefreshedAt: Date(timeIntervalSince1970: 10)
+            ),
+            refreshedAt: Date(timeIntervalSince1970: 10),
+            hostString: "https://a.test"
+        )
+
+        let totalsOnly = DailyMetrics(
+            totalCost: 3,
+            totalTokens: 30,
+            observationCount: 4,
+            avgLatencyMs: 6,
+            p95LatencyMs: 7,
+            totalsRefreshedAt: Date(timeIntervalSince1970: 100)
+        )
+
+        snapshot.mergeFetchResult(
+            totalsOnly,
+            includeBreakdown: false,
+            hostString: "https://b.test",
+            at: Date(timeIntervalSince1970: 100)
+        )
+
+        XCTAssertEqual(snapshot.refreshedAt, Date(timeIntervalSince1970: 100))
+        XCTAssertEqual(snapshot.totalsRefreshedAt, Date(timeIntervalSince1970: 100))
+        XCTAssertEqual(snapshot.breakdownRefreshedAt, Date(timeIntervalSince1970: 10))
+        XCTAssertEqual(snapshot.metrics.topModels.map(\.name), ["m"])
+        XCTAssertEqual(snapshot.metrics.errorCount!, 2, accuracy: 0.0001)
+        XCTAssertEqual(snapshot.metrics.totalCost!, 3, accuracy: 0.0001)
+        XCTAssertEqual(snapshot.hostString, "https://b.test")
     }
 }

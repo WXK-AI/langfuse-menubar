@@ -108,4 +108,19 @@ final class MetricsQueryBuilderTests: XCTestCase {
         let dimensions = object?["dimensions"] as? [[String: Any]]
         XCTAssertEqual(dimensions?.first?["field"] as? String, "level")
     }
+
+    /// Metrics API v2 supports one dimensions set per query — never dual-group.
+    func testNoDualDimensionQueryExists() {
+        let totals = MetricsQueryBuilder.dailyTotalsQuery(from: from, to: to)
+        let models = MetricsQueryBuilder.costByModelQuery(from: from, to: to)
+        let levels = MetricsQueryBuilder.countByLevelQuery(from: from, to: to)
+
+        XCTAssertTrue(totals.dimensions.isEmpty)
+        XCTAssertEqual(models.dimensions.map(\.field), ["providedModelName"])
+        XCTAssertEqual(levels.dimensions.map(\.field), ["level"])
+        // Each query has at most one dimension field.
+        for query in [totals, models, levels] {
+            XCTAssertLessThanOrEqual(query.dimensions.count, 1)
+        }
+    }
 }

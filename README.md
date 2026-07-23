@@ -38,9 +38,24 @@ Run the app from Xcode (⌘R). It appears in the menu bar (no Dock icon by defau
 | Avg / P95 latency | `avg_latency` / `p95_latency` (ms) |
 | Errors | `count_count` grouped by `level` (best-effort; omitted if unsupported) |
 | Top models | top 3 by `sum_totalCost` on `providedModelName` |
-| Last refresh | local timestamp |
+| Last refresh | local timestamp (totals) |
 
 All metrics use Metrics API v2 query variations against the same endpoint.
+
+## Refresh cadence & rate-limit budgeting
+
+Metrics API v2 allows **one dimensions set per query**, so the app never invents a dual-dimension “models + levels” query. Instead it budgets two refresh units:
+
+| Unit | Queries | Cadence |
+|------|---------|---------|
+| **Totals** (cost, tokens, count, latency) | 1 required request (cost-only fallback on HTTP 400) | Every selected refresh interval (**default 30 minutes**) |
+| **Breakdown pack** (top models + error counts) | 2 best-effort requests (`providedModelName`, `level`), fired together when due | At most **once per hour**, plus manual Refresh, plus first successful connection after launch / credentials save |
+
+At the default 30-minute totals interval that is about **~72 totals requests/day**, plus up to **~48 breakdown requests/day** (24× models + 24× levels), instead of ~864 if every tick fetched the full pack at 5 minutes.
+
+- **Test Connection** issues a **single totals request** only (no models/levels).
+- On **HTTP 429**, the client reads `Retry-After` (delta-seconds or HTTP-date) and pauses **automatic** timer refreshes until that time (default 15 minutes if the header is missing). Manual Refresh may still run; a further 429 extends the pause. Status shows “Rate limited — retrying later”.
+- Totals and breakdown keep **independent timestamps**; a failed secondary query does not wipe previously good top-models / error data.
 
 ## Langfuse credentials
 
@@ -80,11 +95,11 @@ Point the host URL at your instance base URL. The app appends `/api/public/v2/me
 | Layer | Role |
 |--------|------|
 | Models | Connection config, `DailyMetrics` / `UsageSnapshot`, menu bar metric, errors |
-| Services | Keychain, URL normalize, date range, query builders, response decode, `DailyMetricsAssembler`, API client, formatters, settings |
-| State | `AppModel` — refresh lifecycle, stale snapshot, test connection, display helpers |
+| Services | Keychain, URL normalize, date range, query builders, response decode, `DailyMetricsAssembler`, `RefreshPlanner`, API client, formatters, settings |
+| State | `AppModel` — refresh lifecycle, rate-limit pause, stale snapshot, test connection, display helpers |
 | Views | Menu bar label, popover dashboard, settings, onboarding |
 
-Refresh fires three Metrics API queries (totals required; top models and count-by-level best-effort with shorter timeouts). Optional-query failures leave Top models empty and/or Errors as `—` without failing the whole refresh. If the multi-metric totals query returns HTTP 400 (older self-hosted), the client falls back once to a cost-only query.
+Totals refresh uses one Metrics API query (required; cost-only fallback on HTTP 400). Breakdown is a separate scheduled unit that still needs two one-dimension queries (models + levels) with shorter timeouts. Optional-query failures leave Top models and/or Errors unchanged from the last good breakdown rather than failing the whole refresh.
 
 ## License
 
