@@ -2,7 +2,12 @@ import Foundation
 
 protocol LangfuseAPIClienting: Sendable {
     func testConnection(host: String, publicKey: String, secretKey: String) async throws
-    func fetchTodayCost(host: String, publicKey: String, secretKey: String, now: Date) async throws -> Double?
+    func fetchDailyMetrics(
+        host: String,
+        publicKey: String,
+        secretKey: String,
+        now: Date
+    ) async throws -> DailyMetrics
 }
 
 struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
@@ -13,21 +18,80 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
     }
 
     func testConnection(host: String, publicKey: String, secretKey: String) async throws {
-        // Minimal metrics query over today's window — same path as production cost fetch.
-        _ = try await fetchTodayCost(host: host, publicKey: publicKey, secretKey: secretKey, now: Date())
+        // Same primary path as production refresh (daily totals query).
+        _ = try await fetchDailyMetrics(
+            host: host,
+            publicKey: publicKey,
+            secretKey: secretKey,
+            now: Date()
+        )
     }
 
-    func fetchTodayCost(
+    func fetchDailyMetrics(
         host: String,
         publicKey: String,
         secretKey: String,
         now: Date = Date()
-    ) async throws -> Double? {
+    ) async throws -> DailyMetrics {
         let baseURL = try HostURLNormalizer.normalize(host)
         let metricsURL = HostURLNormalizer.metricsURL(host: baseURL)
         let bounds = DateRangeCalculator.localDayBounds(now: now)
-        let queryJSON = try MetricsQueryBuilder.todayCostQueryJSONString(from: bounds.start, to: bounds.end)
 
+        let totalsQuery = try MetricsQueryBuilder.encodeToJSONString(
+            MetricsQueryBuilder.dailyTotalsQuery(from: bounds.start, to: bounds.end)
+        )
+        let modelsQuery = try MetricsQueryBuilder.encodeToJSONString(
+            MetricsQueryBuilder.costByModelQuery(from: bounds.start, to: bounds.end)
+        )
+        let levelsQuery = try MetricsQueryBuilder.encodeToJSONString(
+            MetricsQueryBuilder.countByLevelQuery(from: bounds.start, to: bounds.end)
+        )
+
+        // Two primary requests + one best-effort level query.
+        async let totalsData = performMetricsRequest(
+            metricsURL: metricsURL,
+            queryJSON: totalsQuery,
+            publicKey: publicKey,
+            secretKey: secretKey
+        )
+        async let modelsData = performMetricsRequest(
+            metricsURL: metricsURL,
+            queryJSON: modelsQuery,
+            publicKey: publicKey,
+            secretKey: secretKey
+        )
+        // Level dimension may 400 on some deployments — non-fatal (`try?` → nil).
+        async let levelsDataOptional: Data? = try? await performMetricsRequest(
+            metricsURL: metricsURL,
+            queryJSON: levelsQuery,
+            publicKey: publicKey,
+            secretKey: secretKey
+        )
+
+        let tData = try await totalsData
+        let mData = try await modelsData
+        let lData = await levelsDataOptional
+
+        let totals = try MetricsResponseDecoder.decode(tData)
+        let models = try MetricsResponseDecoder.decode(mData)
+        let levels: MetricsResponse?
+        if let lData {
+            levels = try? MetricsResponseDecoder.decode(lData)
+        } else {
+            levels = nil
+        }
+
+        return DailyMetricsAssembler.assemble(totals: totals, models: models, levels: levels)
+    }
+
+    // MARK: - HTTP
+
+    private func performMetricsRequest(
+        metricsURL: URL,
+        queryJSON: String,
+        publicKey: String,
+        secretKey: String
+    ) async throws -> Data {
         var components = URLComponents(url: metricsURL, resolvingAgainstBaseURL: false)
         components?.queryItems = [URLQueryItem(name: "query", value: queryJSON)]
         guard let url = components?.url else {
@@ -60,6 +124,6 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
             throw AppError.mapHTTP(statusCode: http.statusCode)
         }
 
-        return try MetricsResponseDecoder.extractTodayCost(from: data)
+        return data
     }
 }

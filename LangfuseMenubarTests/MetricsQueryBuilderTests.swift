@@ -2,9 +2,10 @@ import XCTest
 @testable import LangfuseMenubar
 
 final class MetricsQueryBuilderTests: XCTestCase {
+    private let from = Date(timeIntervalSince1970: 1_733_011_200)
+    private var to: Date { from.addingTimeInterval(86_400) }
+
     func testTodayCostQueryStructure() throws {
-        let from = Date(timeIntervalSince1970: 1_733_011_200)
-        let to = from.addingTimeInterval(86_400)
         let query = MetricsQueryBuilder.todayCostQuery(from: from, to: to)
 
         XCTAssertEqual(query.view, "observations")
@@ -13,6 +14,7 @@ final class MetricsQueryBuilderTests: XCTestCase {
         XCTAssertEqual(query.metrics[0].aggregation, "sum")
         XCTAssertTrue(query.dimensions.isEmpty)
         XCTAssertTrue(query.filters.isEmpty)
+        XCTAssertTrue(query.orderBy.isEmpty)
         XCTAssertEqual(query.config.row_limit, 10)
         XCTAssertTrue(query.fromTimestamp.hasSuffix("Z") || query.fromTimestamp.contains("+00:00"))
         XCTAssertTrue(query.toTimestamp.hasSuffix("Z") || query.toTimestamp.contains("+00:00"))
@@ -39,5 +41,71 @@ final class MetricsQueryBuilderTests: XCTestCase {
         let to = Date(timeIntervalSince1970: 86_400)
         let dict = MetricsQueryBuilder.todayCostQueryDictionary(from: from, to: to)
         XCTAssertEqual(dict["view"] as? String, "observations")
+    }
+
+    func testDailyTotalsQueryStructure() throws {
+        let query = MetricsQueryBuilder.dailyTotalsQuery(from: from, to: to)
+
+        XCTAssertEqual(query.view, "observations")
+        XCTAssertEqual(query.metrics.count, 5)
+        XCTAssertEqual(query.metrics.map(\.measure), [
+            "totalCost", "totalTokens", "count", "latency", "latency"
+        ])
+        XCTAssertEqual(query.metrics.map(\.aggregation), [
+            "sum", "sum", "count", "avg", "p95"
+        ])
+        XCTAssertTrue(query.dimensions.isEmpty)
+        XCTAssertTrue(query.orderBy.isEmpty)
+        XCTAssertEqual(query.config.row_limit, 10)
+    }
+
+    func testDailyTotalsQueryJSONEncoding() throws {
+        let json = try MetricsQueryBuilder.encodeToJSONString(
+            MetricsQueryBuilder.dailyTotalsQuery(from: from, to: to)
+        )
+        let object = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
+        let metrics = object?["metrics"] as? [[String: Any]]
+        XCTAssertEqual(metrics?.count, 5)
+        XCTAssertEqual((object?["dimensions"] as? [Any])?.count, 0)
+    }
+
+    func testCostByModelQueryStructureAndJSON() throws {
+        let query = MetricsQueryBuilder.costByModelQuery(from: from, to: to)
+
+        XCTAssertEqual(query.metrics.count, 1)
+        XCTAssertEqual(query.metrics[0].measure, "totalCost")
+        XCTAssertEqual(query.metrics[0].aggregation, "sum")
+        XCTAssertEqual(query.dimensions.count, 1)
+        XCTAssertEqual(query.dimensions[0].field, "providedModelName")
+        XCTAssertEqual(query.orderBy.count, 1)
+        XCTAssertEqual(query.orderBy[0].field, "sum_totalCost")
+        XCTAssertEqual(query.orderBy[0].direction, "desc")
+        XCTAssertEqual(query.config.row_limit, 3)
+
+        let json = try MetricsQueryBuilder.encodeToJSONString(query)
+        let object = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
+        let dimensions = object?["dimensions"] as? [[String: Any]]
+        XCTAssertEqual(dimensions?.first?["field"] as? String, "providedModelName")
+        let orderBy = object?["orderBy"] as? [[String: Any]]
+        XCTAssertEqual(orderBy?.first?["field"] as? String, "sum_totalCost")
+        XCTAssertEqual(orderBy?.first?["direction"] as? String, "desc")
+        let config = object?["config"] as? [String: Any]
+        XCTAssertEqual(config?["row_limit"] as? Int, 3)
+    }
+
+    func testCountByLevelQueryStructureAndJSON() throws {
+        let query = MetricsQueryBuilder.countByLevelQuery(from: from, to: to)
+
+        XCTAssertEqual(query.metrics.count, 1)
+        XCTAssertEqual(query.metrics[0].measure, "count")
+        XCTAssertEqual(query.metrics[0].aggregation, "count")
+        XCTAssertEqual(query.dimensions.count, 1)
+        XCTAssertEqual(query.dimensions[0].field, "level")
+        XCTAssertEqual(query.config.row_limit, 10)
+
+        let json = try MetricsQueryBuilder.encodeToJSONString(query)
+        let object = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
+        let dimensions = object?["dimensions"] as? [[String: Any]]
+        XCTAssertEqual(dimensions?.first?["field"] as? String, "level")
     }
 }

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Menu bar display metric. Vertical slice uses cost only; others reserved for later.
+/// Menu bar display metric (cost, tokens, observations, or icon-only).
 enum MenuBarMetric: String, CaseIterable, Identifiable, Sendable {
     case cost
     case tokens

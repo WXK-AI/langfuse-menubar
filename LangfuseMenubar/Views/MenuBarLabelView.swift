@@ -23,8 +23,15 @@ struct MenuBarLabelView: View {
 
     private var accessibilityText: String {
         var parts: [String] = ["Langfuse"]
-        if model.menuBarMetric == .cost {
+        switch model.menuBarMetric {
+        case .cost:
             parts.append("today's cost \(model.costDisplay)")
+        case .tokens:
+            parts.append("today's tokens \(model.tokensDisplay)")
+        case .observations:
+            parts.append("observations \(model.observationsDisplay)")
+        case .icon:
+            break
         }
         if model.isStale {
             parts.append("stale")

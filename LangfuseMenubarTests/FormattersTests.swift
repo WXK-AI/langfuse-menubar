@@ -26,6 +26,23 @@ final class FormattersTests: XCTestCase {
         XCTAssertEqual(Formatters.formatCompactCount(1_200_000_000), "1.2B")
     }
 
+    func testLatencyMs() {
+        XCTAssertEqual(Formatters.formatLatencyMs(nil), "—")
+        XCTAssertEqual(Formatters.formatLatencyMs(420), "420 ms")
+        XCTAssertEqual(Formatters.formatLatencyMs(0), "0 ms")
+        XCTAssertEqual(Formatters.formatLatencyMs(999), "999 ms")
+        XCTAssertEqual(Formatters.formatLatencyMs(1000), "1.0 s")
+        XCTAssertEqual(Formatters.formatLatencyMs(1200), "1.2 s")
+        XCTAssertEqual(Formatters.formatLatencyMs(15_500), "15.5 s")
+    }
+
+    func testIntegerCount() {
+        XCTAssertEqual(Formatters.formatIntegerCount(nil), "—")
+        XCTAssertEqual(Formatters.formatIntegerCount(0), "0")
+        XCTAssertEqual(Formatters.formatIntegerCount(3), "3")
+        XCTAssertEqual(Formatters.formatIntegerCount(3.7), "4")
+    }
+
     func testRelativeNever() {
         XCTAssertEqual(Formatters.formatRelativeRefresh(.distantPast), "Never")
     }

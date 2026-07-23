@@ -1,7 +1,7 @@
 import Foundation
 
 enum Formatters {
-    /// USD-style currency with 2 decimal places for the vertical slice.
+    /// USD-style currency with 2 decimal places.
     static func formatCost(_ value: Double?, placeholder: String = "—") -> String {
         guard let value else { return placeholder }
         return currencyFormatter.string(from: NSNumber(value: value)) ?? String(format: "$%.2f", value)
@@ -12,7 +12,7 @@ enum Formatters {
         return formatCost((value as NSDecimalNumber).doubleValue, placeholder: placeholder)
     }
 
-    /// Compact token counts: 12.4K, 2.1M (reserved for later metrics).
+    /// Compact counts: 12.4K, 2.1M, 1.2B.
     static func formatCompactCount(_ value: Double?, placeholder: String = "—") -> String {
         guard let value else { return placeholder }
         let absValue = abs(value)
@@ -30,6 +30,26 @@ enum Formatters {
             }
             return String(format: "%@%.1f", sign, absValue)
         }
+    }
+
+    /// Latency in milliseconds; switches to seconds at ≥ 1000 ms (e.g. "420 ms", "1.2 s").
+    static func formatLatencyMs(_ value: Double?, placeholder: String = "—") -> String {
+        guard let value else { return placeholder }
+        let absValue = abs(value)
+        let sign = value < 0 ? "-" : ""
+        if absValue >= 1000 {
+            return String(format: "%@%.1f s", sign, absValue / 1000)
+        }
+        if absValue.rounded() == absValue {
+            return String(format: "%@%.0f ms", sign, absValue)
+        }
+        return String(format: "%@%.0f ms", sign, absValue.rounded())
+    }
+
+    /// Whole-number count for errors etc. ("3").
+    static func formatIntegerCount(_ value: Double?, placeholder: String = "—") -> String {
+        guard let value else { return placeholder }
+        return String(format: "%.0f", value.rounded())
     }
 
     static func formatRelativeRefresh(_ date: Date, now: Date = Date()) -> String {

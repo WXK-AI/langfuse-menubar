@@ -202,7 +202,7 @@ final class AppModel: ObservableObject {
         refreshTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let cost = try await self.api.fetchTodayCost(
+                let metrics = try await self.api.fetchDailyMetrics(
                     host: host,
                     publicKey: publicKey,
                     secretKey: secret,
@@ -214,7 +214,7 @@ final class AppModel: ObservableObject {
                 }
                 await MainActor.run {
                     self.snapshot = UsageSnapshot(
-                        todayCost: cost,
+                        metrics: metrics,
                         refreshedAt: Date(),
                         hostString: hostForSnapshot
                     )
@@ -308,9 +308,16 @@ final class AppModel: ObservableObject {
                 return "—"
             }
             return Formatters.formatCost(snapshot.todayCost)
-        case .tokens, .observations:
-            // Slice: cost only wired; show placeholder for other modes.
-            return "—"
+        case .tokens:
+            if snapshot.refreshedAt == .distantPast {
+                return "—"
+            }
+            return Formatters.formatCompactCount(snapshot.metrics.totalTokens)
+        case .observations:
+            if snapshot.refreshedAt == .distantPast {
+                return "—"
+            }
+            return Formatters.formatCompactCount(snapshot.metrics.observationCount)
         case .icon:
             return ""
         }
@@ -321,6 +328,47 @@ final class AppModel: ObservableObject {
             return "—"
         }
         return Formatters.formatCost(snapshot.todayCost)
+    }
+
+    var tokensDisplay: String {
+        if snapshot.refreshedAt == .distantPast {
+            return "—"
+        }
+        return Formatters.formatCompactCount(snapshot.metrics.totalTokens)
+    }
+
+    var observationsDisplay: String {
+        if snapshot.refreshedAt == .distantPast {
+            return "—"
+        }
+        return Formatters.formatCompactCount(snapshot.metrics.observationCount)
+    }
+
+    var avgLatencyDisplay: String {
+        if snapshot.refreshedAt == .distantPast {
+            return "—"
+        }
+        return Formatters.formatLatencyMs(snapshot.metrics.avgLatencyMs)
+    }
+
+    var p95LatencyDisplay: String {
+        if snapshot.refreshedAt == .distantPast {
+            return "—"
+        }
+        return Formatters.formatLatencyMs(snapshot.metrics.p95LatencyMs)
+    }
+
+    var errorCountDisplay: String {
+        if snapshot.refreshedAt == .distantPast {
+            return "—"
+        }
+        // nil means level query unavailable — show placeholder, not zero.
+        return Formatters.formatIntegerCount(snapshot.metrics.errorCount)
+    }
+
+    var hasErrors: Bool {
+        guard let count = snapshot.metrics.errorCount else { return false }
+        return count > 0
     }
 
     var lastRefreshDisplay: String {

@@ -7,6 +7,15 @@ enum MetricsQueryBuilder {
         let aggregation: String
     }
 
+    struct Dimension: Encodable, Equatable {
+        let field: String
+    }
+
+    struct OrderBy: Encodable, Equatable {
+        let field: String
+        let direction: String
+    }
+
     struct Config: Encodable, Equatable {
         let row_limit: Int
     }
@@ -14,14 +23,17 @@ enum MetricsQueryBuilder {
     struct Query: Encodable, Equatable {
         let view: String
         let metrics: [MetricSpec]
-        let dimensions: [String]
+        let dimensions: [Dimension]
         let filters: [String]
         let fromTimestamp: String
         let toTimestamp: String
+        let orderBy: [OrderBy]
         let config: Config
     }
 
-    /// Today's totalCost sum over observations (no dimensions).
+    // MARK: - Query builders
+
+    /// Today's totalCost sum over observations (no dimensions). Kept for compatibility.
     static func todayCostQuery(from: Date, to: Date) -> Query {
         Query(
             view: "observations",
@@ -30,13 +42,63 @@ enum MetricsQueryBuilder {
             filters: [],
             fromTimestamp: DateRangeCalculator.iso8601UTCString(from: from),
             toTimestamp: DateRangeCalculator.iso8601UTCString(from: to),
+            orderBy: [],
             config: Config(row_limit: 10)
         )
     }
 
+    /// Daily pack totals: cost, tokens, observation count, avg/p95 latency (no dimensions).
+    static func dailyTotalsQuery(from: Date, to: Date) -> Query {
+        Query(
+            view: "observations",
+            metrics: [
+                MetricSpec(measure: "totalCost", aggregation: "sum"),
+                MetricSpec(measure: "totalTokens", aggregation: "sum"),
+                MetricSpec(measure: "count", aggregation: "count"),
+                MetricSpec(measure: "latency", aggregation: "avg"),
+                MetricSpec(measure: "latency", aggregation: "p95")
+            ],
+            dimensions: [],
+            filters: [],
+            fromTimestamp: DateRangeCalculator.iso8601UTCString(from: from),
+            toTimestamp: DateRangeCalculator.iso8601UTCString(from: to),
+            orderBy: [],
+            config: Config(row_limit: 10)
+        )
+    }
+
+    /// Top models by cost (providedModelName dimension, ordered desc, limit 3).
+    static func costByModelQuery(from: Date, to: Date) -> Query {
+        Query(
+            view: "observations",
+            metrics: [MetricSpec(measure: "totalCost", aggregation: "sum")],
+            dimensions: [Dimension(field: "providedModelName")],
+            filters: [],
+            fromTimestamp: DateRangeCalculator.iso8601UTCString(from: from),
+            toTimestamp: DateRangeCalculator.iso8601UTCString(from: to),
+            orderBy: [OrderBy(field: "sum_totalCost", direction: "desc")],
+            config: Config(row_limit: 3)
+        )
+    }
+
+    /// Observation counts grouped by level (for ERROR tally). Best-effort on clients.
+    static func countByLevelQuery(from: Date, to: Date) -> Query {
+        Query(
+            view: "observations",
+            metrics: [MetricSpec(measure: "count", aggregation: "count")],
+            dimensions: [Dimension(field: "level")],
+            filters: [],
+            fromTimestamp: DateRangeCalculator.iso8601UTCString(from: from),
+            toTimestamp: DateRangeCalculator.iso8601UTCString(from: to),
+            orderBy: [],
+            config: Config(row_limit: 10)
+        )
+    }
+
+    // MARK: - Encoding helpers
+
     static func todayCostQueryJSONString(from: Date, to: Date) throws -> String {
-        let query = todayCostQuery(from: from, to: to)
-        return try encodeToJSONString(query)
+        try encodeToJSONString(todayCostQuery(from: from, to: to))
     }
 
     static func encodeToJSONString<T: Encodable>(_ value: T) throws -> String {
@@ -56,10 +118,11 @@ enum MetricsQueryBuilder {
             "metrics": [
                 ["measure": "totalCost", "aggregation": "sum"]
             ],
-            "dimensions": [String](),
+            "dimensions": [[String: String]](),
             "filters": [String](),
             "fromTimestamp": DateRangeCalculator.iso8601UTCString(from: from),
             "toTimestamp": DateRangeCalculator.iso8601UTCString(from: to),
+            "orderBy": [[String: String]](),
             "config": ["row_limit": 10]
         ]
     }

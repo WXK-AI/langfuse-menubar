@@ -1,6 +1,6 @@
 # Langfuse Menubar
 
-Native macOS menu-bar app for at-a-glance Langfuse usage (today’s cost). Read-only monitoring client.
+Native macOS menu-bar app for at-a-glance Langfuse usage (today’s cost, tokens, observations, latency, errors, top models). Read-only monitoring client.
 
 **Requirements:** macOS 14+, Xcode 15+, [XcodeGen](https://github.com/yonaskolb/XcodeGen)
 
@@ -23,6 +23,24 @@ xcodebuild -scheme LangfuseMenubar -destination 'platform=macOS' test
 ```
 
 Run the app from Xcode (⌘R). It appears in the menu bar (no Dock icon by default — `LSUIElement`).
+
+## What’s shown
+
+**Menu bar** (configurable): today’s cost, today’s tokens, observation count, or icon only.
+
+**Popover dashboard** (local calendar day):
+
+| Metric | Source |
+|--------|--------|
+| Today’s cost | `sum_totalCost` |
+| Tokens | `sum_totalTokens` |
+| Observations | `count_count` |
+| Avg / P95 latency | `avg_latency` / `p95_latency` (ms) |
+| Errors | `count_count` grouped by `level` (best-effort; omitted if unsupported) |
+| Top models | top 3 by `sum_totalCost` on `providedModelName` |
+| Last refresh | local timestamp |
+
+All metrics use Metrics API v2 query variations against the same endpoint.
 
 ## Langfuse credentials
 
@@ -57,14 +75,16 @@ Metric data comes from Metrics API v2:
 
 Point the host URL at your instance base URL. The app appends `/api/public/v2/metrics`. Ensure public API keys are enabled and Metrics API v2 is available on your Langfuse version.
 
-## Architecture (vertical slice)
+## Architecture
 
 | Layer | Role |
 |--------|------|
-| Models | Connection config, usage snapshot, errors |
-| Services | Keychain, URL normalize, date range, metrics query, API client, settings |
-| State | `AppModel` — refresh lifecycle, stale snapshot, test connection |
-| Views | Menu bar label, popover, settings, onboarding |
+| Models | Connection config, `DailyMetrics` / `UsageSnapshot`, menu bar metric, errors |
+| Services | Keychain, URL normalize, date range, query builders, response decode, `DailyMetricsAssembler`, API client, formatters, settings |
+| State | `AppModel` — refresh lifecycle, stale snapshot, test connection, display helpers |
+| Views | Menu bar label, popover dashboard, settings, onboarding |
+
+Refresh fires three Metrics API queries (totals + top models required; count-by-level best-effort). A level-query failure leaves Errors as `—` without failing the whole refresh.
 
 ## License
 

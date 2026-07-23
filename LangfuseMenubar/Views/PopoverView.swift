@@ -13,7 +13,7 @@ struct PopoverView: View {
             actions
         }
         .padding(14)
-        .frame(width: 280)
+        .frame(width: 300)
         .onAppear {
             if !model.hasCompletedOnboarding {
                 openSettings()
@@ -72,17 +72,57 @@ struct PopoverView: View {
     private var metrics: some View {
         VStack(alignment: .leading, spacing: 8) {
             metricRow(title: "Today's cost", value: model.costDisplay, emphasized: true)
+            metricRow(title: "Tokens", value: model.tokensDisplay, emphasized: false)
+            metricRow(title: "Observations", value: model.observationsDisplay, emphasized: false)
+            metricRow(title: "Avg latency", value: model.avgLatencyDisplay, emphasized: false)
+            metricRow(title: "P95 latency", value: model.p95LatencyDisplay, emphasized: false)
+            metricRow(
+                title: "Errors",
+                value: model.errorCountDisplay,
+                emphasized: false,
+                valueColor: model.hasErrors ? Color.red : nil
+            )
+
+            if !model.snapshot.metrics.topModels.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Top models")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    ForEach(Array(model.snapshot.metrics.topModels.enumerated()), id: \.element.id) { index, item in
+                        HStack(spacing: 6) {
+                            Text("\(index + 1).")
+                                .foregroundStyle(.secondary)
+                                .frame(width: 16, alignment: .leading)
+                            Text(item.name)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Spacer(minLength: 8)
+                            Text(Formatters.formatCost(item.cost))
+                                .font(.body.monospacedDigit())
+                        }
+                        .accessibilityLabel("Model \(index + 1): \(item.name), \(Formatters.formatCost(item.cost))")
+                    }
+                }
+                .padding(.top, 2)
+            }
+
             metricRow(title: "Last refresh", value: model.lastRefreshDisplay, emphasized: false)
         }
     }
 
-    private func metricRow(title: String, value: String, emphasized: Bool) -> some View {
+    private func metricRow(
+        title: String,
+        value: String,
+        emphasized: Bool,
+        valueColor: Color? = nil
+    ) -> some View {
         HStack {
             Text(title)
                 .foregroundStyle(.secondary)
             Spacer()
             Text(value)
                 .font(emphasized ? .title3.weight(.semibold).monospacedDigit() : .body.monospacedDigit())
+                .foregroundStyle(valueColor ?? Color.primary)
                 .accessibilityLabel("\(title): \(value)")
         }
     }
