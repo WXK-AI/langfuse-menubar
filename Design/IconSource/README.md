@@ -12,9 +12,11 @@ Use these sources for the Langfuse Menubar icon workstream:
   glyph. Import it into an Xcode image set with vector preservation enabled and
   render it as a template image so macOS supplies the correct light/dark color.
 
-Generate all required `AppIcon.appiconset` PNG sizes from the canonical
-1024×1024 source and populate the asset catalog filenames. Do not use the
-full-color app icon in the menu bar.
+The full-color PNG slots in `LangfuseMenubar/Resources/Assets.xcassets/AppIcon.appiconset`
+and the template glyph in `MenuBarIcon.imageset` were generated from these
+sources. To regenerate, resize the canonical 1024×1024 source into each app-icon
+slot, and rasterize the SVG at 18pt (1×/2×) with a transparent background. Do
+not use the full-color app icon in the menu bar.
 
 Before committing, verify:
 
