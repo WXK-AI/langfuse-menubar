@@ -16,8 +16,10 @@ struct LangfuseMenubarApp: App {
                     .renderingMode(.template)
                     .accessibilityLabel("Langfuse")
             } else {
-                Text(nativeMenuBarTitle)
+                Text(verbatim: nativeMenuBarTitle)
                     .monospacedDigit()
+                    .fixedSize()
+                    .id(nativeMenuBarTitle)
                     .accessibilityLabel("Langfuse, \(nativeMenuBarTitle)")
             }
         }

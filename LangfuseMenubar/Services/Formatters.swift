@@ -29,6 +29,27 @@ enum Formatters {
         return formatCost((value as NSDecimalNumber).doubleValue, style: style, placeholder: placeholder)
     }
 
+    /// Compact, locale-independent USD text for the constrained menu-bar label.
+    ///
+    /// The popover keeps using `formatCost`, which follows the user's locale.
+    /// Keeping the status-item title to plain printable characters avoids invisible
+    /// locale spacing/direction marks and gives it a predictable intrinsic width.
+    static func formatMenuBarCost(
+        _ value: Double?,
+        style: CurrencyDisplayStyle = .symbol,
+        placeholder: String = "—"
+    ) -> String {
+        guard let value, value.isFinite else { return placeholder }
+        let magnitude = abs(value)
+        let sign = value < 0 ? "-" : ""
+        switch style {
+        case .symbol:
+            return String(format: "%@$%.2f", sign, magnitude)
+        case .code:
+            return String(format: "%@USD %.2f", sign, magnitude)
+        }
+    }
+
     /// Compact counts: 12.4K, 2.1M, 1.2B.
     static func formatCompactCount(_ value: Double?, placeholder: String = "—") -> String {
         guard let value else { return placeholder }

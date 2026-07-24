@@ -33,6 +33,16 @@ final class FormattersTests: XCTestCase {
         XCTAssertEqual(Formatters.formatCost(nil, style: .code), "—")
     }
 
+    func testFormatMenuBarCostIsCompactAndLocaleIndependent() {
+        XCTAssertEqual(Formatters.formatMenuBarCost(1.42, style: .symbol), "$1.42")
+        XCTAssertEqual(Formatters.formatMenuBarCost(1.42, style: .code), "USD 1.42")
+        XCTAssertEqual(Formatters.formatMenuBarCost(-2.5, style: .symbol), "-$2.50")
+        XCTAssertEqual(Formatters.formatMenuBarCost(-2.5, style: .code), "-USD 2.50")
+        XCTAssertEqual(Formatters.formatMenuBarCost(nil), "—")
+        XCTAssertEqual(Formatters.formatMenuBarCost(.nan), "—")
+        XCTAssertEqual(Formatters.formatMenuBarCost(.infinity), "—")
+    }
+
     func testFormatPercent() {
         XCTAssertEqual(Formatters.formatPercent(nil), "—")
         XCTAssertEqual(Formatters.formatPercent(0), "0.0%")

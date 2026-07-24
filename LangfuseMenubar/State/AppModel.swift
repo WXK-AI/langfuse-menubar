@@ -951,7 +951,7 @@ final class AppModel: ObservableObject {
             if snapshot.refreshedAt == .distantPast {
                 return "—"
             }
-            return Formatters.formatCost(snapshot.todayCost, style: currencyDisplayStyle)
+            return Formatters.formatMenuBarCost(snapshot.todayCost, style: currencyDisplayStyle)
         case .tokens:
             if snapshot.refreshedAt == .distantPast {
                 return "—"
