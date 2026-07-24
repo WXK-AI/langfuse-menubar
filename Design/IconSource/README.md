@@ -3,7 +3,9 @@
 Use these sources for the Langfuse Menubar icon workstream:
 
 - `LangfuseMenubar-AppIcon-1024.png` is the canonical full-color macOS app
-  icon. It is a 1024×1024 PNG with transparent corners.
+  icon. It is a 1024×1024 PNG with an 824×824 optical footprint, centered with
+  100 px of transparent padding on each side to match the standard macOS Dock
+  icon scale.
 - `LangfuseMenubar-AppIcon-transparent.png` is the higher-resolution
   1254×1254 transparent master.
 - `LangfuseMenubar-AppIcon-master.png` is the original opaque concept render;
@@ -14,9 +16,10 @@ Use these sources for the Langfuse Menubar icon workstream:
 
 The full-color PNG slots in `LangfuseMenubar/Resources/Assets.xcassets/AppIcon.appiconset`
 and the template glyph in `MenuBarIcon.imageset` were generated from these
-sources. To regenerate, resize the canonical 1024×1024 source into each app-icon
-slot, and rasterize the SVG at 18pt (1×/2×) with a transparent background. Do
-not use the full-color app icon in the menu bar.
+sources. To regenerate, scale the transparent master to 824×824, center it on a
+transparent 1024×1024 canvas, then resize that padded canonical image into each
+app-icon slot. Rasterize the SVG at 18pt (1×/2×) with a transparent background.
+Do not use the full-color app icon in the menu bar.
 
 Before committing, verify:
 
