@@ -3,20 +3,35 @@ import XCTest
 
 final class LaunchAtLoginStatusMapperTests: XCTestCase {
     func testMapsEnabled() {
-        XCTAssertEqual(LaunchAtLoginStatusMapper.map(.enabled), .enabled)
+        XCTAssertEqual(
+            LaunchAtLoginStatusMapper.map(LaunchAtLoginServiceStatus.enabled),
+            .enabled
+        )
     }
 
     func testMapsRequiresApproval() {
-        XCTAssertEqual(LaunchAtLoginStatusMapper.map(.requiresApproval), .requiresApproval)
+        XCTAssertEqual(
+            LaunchAtLoginStatusMapper.map(LaunchAtLoginServiceStatus.requiresApproval),
+            .requiresApproval
+        )
     }
 
     func testMapsNotRegisteredAndNotFoundToDisabled() {
-        XCTAssertEqual(LaunchAtLoginStatusMapper.map(.notRegistered), .disabled)
-        XCTAssertEqual(LaunchAtLoginStatusMapper.map(.notFound), .disabled)
+        XCTAssertEqual(
+            LaunchAtLoginStatusMapper.map(LaunchAtLoginServiceStatus.notRegistered),
+            .disabled
+        )
+        XCTAssertEqual(
+            LaunchAtLoginStatusMapper.map(LaunchAtLoginServiceStatus.notFound),
+            .disabled
+        )
     }
 
     func testMapsUnknownToUnavailable() {
-        XCTAssertEqual(LaunchAtLoginStatusMapper.map(.unknown), .unavailable)
+        XCTAssertEqual(
+            LaunchAtLoginStatusMapper.map(LaunchAtLoginServiceStatus.unknown),
+            .unavailable
+        )
     }
 }
 

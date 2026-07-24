@@ -1,6 +1,7 @@
 import AppKit
 
 /// Applies Dock / activation policy without talking to `NSApp` directly (test seams).
+@MainActor
 protocol ActivationPolicyApplying: AnyObject {
     func setActivationPolicy(_ policy: NSApplication.ActivationPolicy)
     func activate(ignoringOtherApps: Bool)
