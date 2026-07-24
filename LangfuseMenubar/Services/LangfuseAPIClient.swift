@@ -132,15 +132,18 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
                 MetricsQueryBuilder.countByLevelQuery(from: bounds.start, to: bounds.end)
             )
 
+            let modelsURL = try metricsURLWithQuery(metricsURL, queryJSON: modelsQuery)
+            let levelsURL = try metricsURLWithQuery(metricsURL, queryJSON: levelsQuery)
+
             async let modelsResult: Result<MetricsResponse?, Error> = Self.fetchOptionalMetrics(
-                url: try metricsURLWithQuery(metricsURL, queryJSON: modelsQuery),
+                url: modelsURL,
                 publicKey: publicKey,
                 secretKey: secretKey,
                 timeout: Self.optionalTimeout,
                 session: urlSession
             )
             async let levelsResult: Result<MetricsResponse?, Error> = Self.fetchOptionalMetrics(
-                url: try metricsURLWithQuery(metricsURL, queryJSON: levelsQuery),
+                url: levelsURL,
                 publicKey: publicKey,
                 secretKey: secretKey,
                 timeout: Self.optionalTimeout,
