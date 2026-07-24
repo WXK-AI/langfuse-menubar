@@ -77,8 +77,39 @@ final class AppModelSaveSettingsTests: XCTestCase {
         XCTAssertTrue(model.hasCompletedOnboarding)
         XCTAssertEqual(model.connection.publicKey, "pk-ok")
         XCTAssertEqual(model.connection.hostString, "https://cloud.langfuse.com")
-        // Both secret + public key written before settings commit.
-        XCTAssertEqual(keychain.setSecretCallCount, 2)
+        // Only the secret belongs in Keychain; the public key is stored with the connection.
+        XCTAssertEqual(keychain.setSecretCallCount, 1)
+    }
+
+    func testOpeningSettingsAndCredentialChecksReuseSessionSecret() {
+        let store = SettingsStore(defaults: defaults)
+        var connection = store.loadConnection()
+        connection.hostString = "https://cloud.langfuse.com"
+        connection.publicKey = "pk-cached"
+        store.saveConnection(connection)
+
+        let keychain = FailingMockKeychainStore()
+        keychain.seed(
+            Data("sk-cached".utf8),
+            account: KeychainAccount.secretKey(connectionId: connection.id)
+        )
+
+        let model = AppModel(
+            settings: store,
+            keychain: keychain,
+            api: NoopAPIClient(),
+            launchAtLogin: FixedLaunchAtLoginController(status: .disabled)
+        )
+
+        XCTAssertEqual(keychain.getSecretCallCount, 1)
+        XCTAssertTrue(model.hasStoredCredentials)
+        XCTAssertTrue(model.hasStoredCredentials)
+
+        model.prepareSettingsForm()
+        model.prepareSettingsForm()
+
+        XCTAssertEqual(model.draftSecretKey, "sk-cached")
+        XCTAssertEqual(keychain.getSecretCallCount, 1)
     }
 
     func testLastActivityDisplayDistinguishesNeverFetchedAndEmpty() {
@@ -134,7 +165,12 @@ final class AppModelSaveSettingsTests: XCTestCase {
 private final class FailingMockKeychainStore: KeychainStoreing, @unchecked Sendable {
     var errorToThrow: Error?
     private(set) var setSecretCallCount = 0
+    private(set) var getSecretCallCount = 0
     private var storage: [String: Data] = [:]
+
+    func seed(_ data: Data, account: String) {
+        storage[account] = data
+    }
 
     func setSecret(_ data: Data, account: String) throws {
         setSecretCallCount += 1
@@ -145,7 +181,8 @@ private final class FailingMockKeychainStore: KeychainStoreing, @unchecked Senda
     }
 
     func getSecret(account: String) throws -> Data? {
-        storage[account]
+        getSecretCallCount += 1
+        return storage[account]
     }
 
     func deleteSecret(account: String) throws {

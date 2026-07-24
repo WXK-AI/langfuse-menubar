@@ -393,9 +393,7 @@ final class AppModelLifecycleTests: XCTestCase {
         store.hasCompletedOnboarding = true
 
         let secretAccount = KeychainAccount.secretKey(connectionId: config.id)
-        let publicAccount = KeychainAccount.publicKey(connectionId: config.id)
         try! keychain.setSecret(Data("sk-test".utf8), account: secretAccount)
-        try! keychain.setSecret(Data("pk-test".utf8), account: publicAccount)
 
         return AppModel(
             settings: store,

@@ -88,6 +88,9 @@ final class AppModel: ObservableObject {
     private let clock: AppClock
     /// Local threshold-breach notifications (mockable in tests).
     private let notifier: ThresholdNotifying
+    /// Session cache avoids repeated Keychain authorization prompts from
+    /// credential checks, refreshes, and opening Settings.
+    private var cachedSecretKey: String?
     private var refreshTask: Task<Void, Never>?
     private var timerTask: Task<Void, Never>?
     /// Fires shortly after local midnight to roll the “today” metrics window.
@@ -248,7 +251,7 @@ final class AppModel: ObservableObject {
     func prepareSettingsForm() {
         syncDraftFromConnection()
         syncWarningDraftsFromSettings()
-        loadSecretIntoDraft()
+        draftSecretKey = cachedSecretKey ?? ""
         testConnectionMessage = nil
         launchAtLoginMessage = nil
         refreshLaunchAtLoginFromSystem()
@@ -348,25 +351,25 @@ final class AppModel: ObservableObject {
     // MARK: - Credentials
 
     var hasStoredCredentials: Bool {
-        connection.hasCredentialsShape && (secretKeyFromKeychain() != nil)
+        connection.hasCredentialsShape && cachedSecretKey != nil
     }
 
-    private func secretKeyFromKeychain() -> String? {
+    private func loadSecretIntoDraft() {
         let account = KeychainAccount.secretKey(connectionId: connection.id)
         do {
             guard let data = try keychain.getSecret(account: account),
                   let string = String(data: data, encoding: .utf8),
                   !string.isEmpty else {
-                return nil
+                cachedSecretKey = nil
+                draftSecretKey = ""
+                return
             }
-            return string
+            cachedSecretKey = string
+            draftSecretKey = string
         } catch {
-            return nil
+            cachedSecretKey = nil
+            draftSecretKey = ""
         }
-    }
-
-    private func loadSecretIntoDraft() {
-        draftSecretKey = secretKeyFromKeychain() ?? ""
     }
 
     private func syncDraftFromConnection() {
@@ -446,11 +449,10 @@ final class AppModel: ObservableObject {
         config.hostString = host
         config.publicKey = publicKey
 
-        // Keychain first: if either write fails, UserDefaults / in-memory connection stay unchanged.
+        // Keychain first: if the write fails, UserDefaults / in-memory connection stay unchanged.
+        // The public key is an identifier, not a secret, and is already persisted with the connection.
         let secretAccount = KeychainAccount.secretKey(connectionId: config.id)
-        let publicAccount = KeychainAccount.publicKey(connectionId: config.id)
         try keychain.setSecret(Data(secret.utf8), account: secretAccount)
-        try keychain.setSecret(Data(publicKey.utf8), account: publicAccount)
 
         settings.saveConnection(config)
         settings.menuBarMetric = menuBarMetric
@@ -460,6 +462,7 @@ final class AppModel: ObservableObject {
         settings.p95LatencyWarningMs = p95Warning
         settings.errorRateWarning = errorFraction
         connection = config
+        cachedSecretKey = secret
         dailyCostWarning = costWarning
         p95LatencyWarningMs = p95Warning
         errorRateWarning = errorFraction
@@ -529,7 +532,7 @@ final class AppModel: ObservableObject {
         refreshGeneration &+= 1
         let generation = refreshGeneration
 
-        guard let secret = secretKeyFromKeychain(), connection.hasCredentialsShape else {
+        guard let secret = cachedSecretKey, connection.hasCredentialsShape else {
             status = .error(AppError.missingCredentials.errorDescription ?? "Missing credentials")
             return
         }

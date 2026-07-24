@@ -12,10 +12,6 @@ enum KeychainAccount {
     static func secretKey(connectionId: UUID) -> String {
         "secretKey.\(connectionId.uuidString)"
     }
-
-    static func publicKey(connectionId: UUID) -> String {
-        "publicKey.\(connectionId.uuidString)"
-    }
 }
 
 struct KeychainStore: KeychainStoreing, Sendable {
