@@ -170,4 +170,12 @@ private struct MockNoopAPIClient: LangfuseAPIClienting {
     ) async throws -> DailyMetrics {
         DailyMetrics.empty
     }
+
+    func fetchLatestActivity(
+        host: String,
+        publicKey: String,
+        secretKey: String
+    ) async throws -> Date? {
+        nil
+    }
 }

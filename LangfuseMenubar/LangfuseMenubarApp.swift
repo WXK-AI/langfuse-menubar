@@ -25,6 +25,7 @@ struct LangfuseMenubarApp: App {
 }
 
 /// Keeps the app as a menu-bar agent (no Dock icon) when Settings is closed.
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let activationPolicyController = ActivationPolicyController()
 
