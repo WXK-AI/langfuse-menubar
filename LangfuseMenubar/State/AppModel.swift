@@ -82,6 +82,8 @@ final class AppModel: ObservableObject {
     private let keychain: KeychainStoreing
     private let api: LangfuseAPIClienting
     private let launchAtLogin: LaunchAtLoginControlling
+    /// Injectable wall-clock (tests pin time; production uses `SystemClock`).
+    private let clock: AppClock
     private var refreshTask: Task<Void, Never>?
     private var timerTask: Task<Void, Never>?
     /// Fires shortly after local midnight to roll the “today” metrics window.
@@ -95,7 +97,7 @@ final class AppModel: ObservableObject {
 
     /// UI/compat alias: whichever path is currently paused (prefer metrics if both).
     var rateLimitedUntil: Date? {
-        let now = Date()
+        let now = clock.now()
         if let until = metricsRateLimitedUntil, until > now {
             return until
         }
@@ -109,12 +111,14 @@ final class AppModel: ObservableObject {
         settings: SettingsStore = SettingsStore(),
         keychain: KeychainStoreing = KeychainStore(),
         api: LangfuseAPIClienting = LangfuseAPIClient(),
-        launchAtLogin: LaunchAtLoginControlling = SMAppServiceLaunchAtLoginController()
+        launchAtLogin: LaunchAtLoginControlling = SMAppServiceLaunchAtLoginController(),
+        clock: AppClock = SystemClock()
     ) {
         self.settings = settings
         self.keychain = keychain
         self.api = api
         self.launchAtLogin = launchAtLogin
+        self.clock = clock
 
         let config = settings.loadConnection()
         self.connection = config
@@ -146,7 +150,7 @@ final class AppModel: ObservableObject {
     /// Refresh after system wake when credentials exist and metrics auto-refresh is not paused.
     func handleSystemWake() {
         guard hasStoredCredentials else { return }
-        let now = Date()
+        let now = clock.now()
         guard RefreshPlanner.shouldRunAutomaticRefresh(
             now: now,
             rateLimitedUntil: metricsRateLimitedUntil
@@ -155,6 +159,11 @@ final class AppModel: ObservableObject {
         }
         // Planner decides whether breakdown is due (forceBreakdown: false).
         refresh(forceBreakdown: false)
+    }
+
+    /// Test seam: same path as `NSWorkspace.didWakeNotification`.
+    func handleWakeForTesting() {
+        handleSystemWake()
     }
 
     private func installSystemWakeObserverIfNeeded() {
@@ -184,27 +193,41 @@ final class AppModel: ObservableObject {
         midnightTask?.cancel()
         midnightTask = Task { [weak self] in
             while !Task.isCancelled {
-                let now = Date()
-                let nextMidnight = DateRangeCalculator.nextLocalMidnight(after: now)
-                let delay = max(nextMidnight.timeIntervalSince(now), 0) + AppModel.midnightRefreshDelay
+                let now = await MainActor.run { self?.clock.now() ?? Date() }
+                let nextFire = Self.nextMidnightFireDate(after: now)
+                let delay = max(nextFire.timeIntervalSince(now), 0)
                 let nanoseconds = UInt64(delay * 1_000_000_000)
                 try? await Task.sleep(nanoseconds: nanoseconds)
                 guard !Task.isCancelled else { break }
                 await MainActor.run {
-                    guard let self else { return }
-                    guard self.hasStoredCredentials else { return }
-                    let fireNow = Date()
-                    guard RefreshPlanner.shouldRunAutomaticRefresh(
-                        now: fireNow,
-                        rateLimitedUntil: self.metricsRateLimitedUntil
-                    ) else {
-                        return
-                    }
-                    // Force breakdown so the new local day gets a full pack.
-                    self.refresh(forceBreakdown: true)
+                    self?.performMidnightRefreshIfDue()
                 }
             }
         }
+    }
+
+    /// Local midnight + small delay — pure helper for scheduling / tests.
+    static func nextMidnightFireDate(after now: Date) -> Date {
+        DateRangeCalculator.nextLocalMidnight(after: now).addingTimeInterval(midnightRefreshDelay)
+    }
+
+    /// Day-boundary handler: force breakdown when credentials exist and metrics auto-refresh is allowed.
+    func performMidnightRefreshIfDue() {
+        guard hasStoredCredentials else { return }
+        let fireNow = clock.now()
+        guard RefreshPlanner.shouldRunAutomaticRefresh(
+            now: fireNow,
+            rateLimitedUntil: metricsRateLimitedUntil
+        ) else {
+            return
+        }
+        // Force breakdown so the new local day gets a full pack.
+        refresh(forceBreakdown: true)
+    }
+
+    /// Test seam for the midnight handler.
+    func handleMidnightForTesting() {
+        performMidnightRefreshIfDue()
     }
 
     func prepareSettingsForm() {
@@ -503,7 +526,7 @@ final class AppModel: ObservableObject {
         let publicKey = connection.publicKey
         let hostForSnapshot = host
         let includeBreakdown = RefreshPlanner.shouldFetchBreakdown(
-            now: Date(),
+            now: clock.now(),
             lastBreakdown: snapshot.breakdownRefreshedAt,
             force: forceBreakdown
         )
@@ -512,16 +535,17 @@ final class AppModel: ObservableObject {
         refreshTask = Task { [weak self] in
             guard let self else { return }
             do {
+                let fetchNow = await MainActor.run { self.clock.now() }
                 let metrics = try await self.api.fetchDailyMetrics(
                     host: host,
                     publicKey: publicKey,
                     secretKey: secret,
-                    now: Date(),
+                    now: fetchNow,
                     options: options
                 )
                 await MainActor.run {
                     guard generation == self.refreshGeneration else { return }
-                    let now = Date()
+                    let now = self.clock.now()
                     var next = self.snapshot
                     next.mergeFetchResult(
                         metrics,
@@ -553,7 +577,7 @@ final class AppModel: ObservableObject {
                         return
                     }
                     if case .rateLimited(let retryAfter) = mapped {
-                        let until = retryAfter ?? Date().addingTimeInterval(RetryAfterParser.defaultPause)
+                        let until = retryAfter ?? self.clock.now().addingTimeInterval(RetryAfterParser.defaultPause)
                         self.metricsRateLimitedUntil = until
                         // Keep last successful snapshot; mark stale if we had data.
                         if self.snapshot.refreshedAt != .distantPast {
@@ -592,7 +616,7 @@ final class AppModel: ObservableObject {
         // Skip activity while the observations bucket is paused.
         let skip: Bool = await MainActor.run {
             !RefreshPlanner.shouldRunAutomaticRefresh(
-                now: Date(),
+                now: self.clock.now(),
                 rateLimitedUntil: self.observationsRateLimitedUntil
             )
         }
@@ -609,7 +633,7 @@ final class AppModel: ObservableObject {
                 var next = self.snapshot
                 // Successful fetch: stamp refresh time even when the window is empty (nil activity).
                 next.lastActivityAt = activityAt
-                next.lastActivityRefreshedAt = Date()
+                next.lastActivityRefreshedAt = self.clock.now()
                 self.snapshot = next
                 self.observationsRateLimitedUntil = nil
             }
@@ -621,7 +645,7 @@ final class AppModel: ObservableObject {
                     return
                 }
                 if case .rateLimited(let retryAfter) = mapped {
-                    let until = retryAfter ?? Date().addingTimeInterval(RetryAfterParser.defaultPause)
+                    let until = retryAfter ?? self.clock.now().addingTimeInterval(RetryAfterParser.defaultPause)
                     self.observationsRateLimitedUntil = until
                     // Metrics already applied; do NOT mark totals stale or flip status off .ok.
                     // Soft caption via rateLimitCaption / activityRateLimitCaption.
@@ -635,7 +659,7 @@ final class AppModel: ObservableObject {
 
     private func finishRefreshCancelled() {
         if case .loading = status {
-            if let until = metricsRateLimitedUntil, Date() < until {
+            if let until = metricsRateLimitedUntil, clock.now() < until {
                 status = .rateLimited(until: until)
             } else if snapshot.refreshedAt == .distantPast {
                 status = .idle
@@ -661,19 +685,27 @@ final class AppModel: ObservableObject {
                 try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
                 guard !Task.isCancelled else { break }
                 await MainActor.run {
-                    guard let self else { return }
-                    // Auto path: pause metrics while metrics-rate-limited; breakdown every 4h.
-                    let now = Date()
-                    guard RefreshPlanner.shouldRunAutomaticRefresh(
-                        now: now,
-                        rateLimitedUntil: self.metricsRateLimitedUntil
-                    ) else {
-                        return
-                    }
-                    self.refresh(forceBreakdown: false)
+                    self?.performAutomaticTimerTick()
                 }
             }
         }
+    }
+
+    /// One automatic timer iteration: pause while metrics-rate-limited; otherwise totals (breakdown per planner).
+    func performAutomaticTimerTick() {
+        let now = clock.now()
+        guard RefreshPlanner.shouldRunAutomaticRefresh(
+            now: now,
+            rateLimitedUntil: metricsRateLimitedUntil
+        ) else {
+            return
+        }
+        refresh(forceBreakdown: false)
+    }
+
+    /// Test seam: drive one timer tick without sleeping.
+    func timerTickForTesting() {
+        performAutomaticTimerTick()
     }
 
     func restartTimer() {
@@ -722,12 +754,12 @@ final class AppModel: ObservableObject {
 
     var isRateLimited: Bool {
         if case .rateLimited = status { return true }
-        if let until = metricsRateLimitedUntil, Date() < until { return true }
+        if let until = metricsRateLimitedUntil, clock.now() < until { return true }
         return false
     }
 
     var isActivityRateLimited: Bool {
-        if let until = observationsRateLimitedUntil, Date() < until { return true }
+        if let until = observationsRateLimitedUntil, clock.now() < until { return true }
         return false
     }
 
