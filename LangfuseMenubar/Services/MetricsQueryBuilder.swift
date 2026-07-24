@@ -16,6 +16,10 @@ enum MetricsQueryBuilder {
         let direction: String
     }
 
+    struct TimeDimension: Encodable, Equatable {
+        let granularity: String
+    }
+
     struct Config: Encodable, Equatable {
         let row_limit: Int
     }
@@ -27,8 +31,27 @@ enum MetricsQueryBuilder {
         let filters: [String]
         let fromTimestamp: String
         let toTimestamp: String
+        let timeDimension: TimeDimension? = nil
         let orderBy: [OrderBy]
         let config: Config
+
+        private enum CodingKeys: String, CodingKey {
+            case view, metrics, dimensions, filters, fromTimestamp, toTimestamp
+            case timeDimension, orderBy, config
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(view, forKey: .view)
+            try container.encode(metrics, forKey: .metrics)
+            try container.encode(dimensions, forKey: .dimensions)
+            try container.encode(filters, forKey: .filters)
+            try container.encode(fromTimestamp, forKey: .fromTimestamp)
+            try container.encode(toTimestamp, forKey: .toTimestamp)
+            try container.encodeIfPresent(timeDimension, forKey: .timeDimension)
+            try container.encode(orderBy, forKey: .orderBy)
+            try container.encode(config, forKey: .config)
+        }
     }
 
     // MARK: - Query builders
@@ -92,6 +115,21 @@ enum MetricsQueryBuilder {
             fromTimestamp: DateRangeCalculator.iso8601UTCString(from: from),
             toTimestamp: DateRangeCalculator.iso8601UTCString(from: to),
             orderBy: [],
+            config: Config(row_limit: 10)
+        )
+    }
+
+    /// Seven daily total-cost rows, oldest first (used by the popover sparkline).
+    static func weeklyCostSeriesQuery(from: Date, to: Date) -> Query {
+        Query(
+            view: "observations",
+            metrics: [MetricSpec(measure: "totalCost", aggregation: "sum")],
+            dimensions: [],
+            filters: [],
+            fromTimestamp: DateRangeCalculator.iso8601UTCString(from: from),
+            toTimestamp: DateRangeCalculator.iso8601UTCString(from: to),
+            timeDimension: TimeDimension(granularity: "day"),
+            orderBy: [OrderBy(field: "time_dimension", direction: "asc")],
             config: Config(row_limit: 10)
         )
     }

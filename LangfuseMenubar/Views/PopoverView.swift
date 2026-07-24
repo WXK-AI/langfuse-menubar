@@ -136,6 +136,10 @@ struct PopoverView: View {
                 warningLabel: "Error rate above threshold"
             )
 
+            if !model.snapshot.metrics.sparkline.isEmpty {
+                sparklineSection
+            }
+
             if !model.snapshot.metrics.topModels.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Top models")
@@ -162,6 +166,42 @@ struct PopoverView: View {
             metricRow(title: "Last activity", value: model.lastActivityDisplay, emphasized: false)
             metricRow(title: "Last refresh", value: model.lastRefreshDisplay, emphasized: false)
         }
+    }
+
+    /// Seven-day daily-cost bar chart. Hidden entirely when no sparkline data.
+    private var sparklineSection: some View {
+        let points = model.snapshot.metrics.sparkline
+        let costs = points.map(\.cost)
+        let maxCost = costs.compactMap { $0 }.max() ?? 0
+
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("Last 7 days")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack(alignment: .bottom, spacing: 4) {
+                ForEach(points) { point in
+                    let cost = point.cost ?? 0
+                    let isToday = Calendar.current.isDateInToday(point.day)
+                    let height: CGFloat = {
+                        guard maxCost > 0, cost > 0 else { return 2 }
+                        return max(4, CGFloat(cost / maxCost) * 24)
+                    }()
+                    RoundedRectangle(cornerRadius: 1.5)
+                        .fill(isToday ? Color.accentColor : Color.secondary.opacity(0.55))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: height)
+                }
+            }
+            .frame(height: 26)
+        }
+        .padding(.top, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(sparklineAccessibilityLabel(points: points))
+    }
+
+    private func sparklineAccessibilityLabel(points: [DailyCostPoint]) -> String {
+        let values = points.map { Formatters.formatCost($0.cost) }.joined(separator: ", ")
+        return "Daily cost, last 7 days: \(values)"
     }
 
     private func metricRow(

@@ -31,6 +31,7 @@ final class LangfuseAPIClientTests: XCTestCase {
 
     private func classify(_ request: URLRequest) -> String {
         let q = queryJSON(from: request) ?? ""
+        if q.contains("timeDimension") { return "sparkline" }
         if q.contains("providedModelName") { return "models" }
         // countByLevelQuery encodes dimensions:[{field:level}]
         if q.contains("field") && q.contains("level") && q.contains("dimensions") { return "levels" }
@@ -98,9 +99,11 @@ final class LangfuseAPIClientTests: XCTestCase {
         XCTAssertTrue(seen.contains("totals"))
         XCTAssertTrue(seen.contains("models"))
         XCTAssertTrue(seen.contains("levels"))
-        XCTAssertEqual(Set(seen).count, 3)
+        XCTAssertTrue(seen.contains("sparkline"))
+        XCTAssertEqual(Set(seen).count, 4)
         XCTAssertEqual(metrics.modelsQuerySucceeded, true)
         XCTAssertEqual(metrics.levelsQuerySucceeded, true)
+        XCTAssertEqual(metrics.sparklineQuerySucceeded, true)
         XCTAssertNotNil(metrics.breakdownRefreshedAt)
     }
 
@@ -171,8 +174,79 @@ final class LangfuseAPIClientTests: XCTestCase {
             options: .full
         )
 
-        XCTAssertEqual(seen.count, 3)
-        XCTAssertEqual(Set(seen), Set(["totals", "models", "levels"]))
+        XCTAssertEqual(seen.count, 4)
+        XCTAssertEqual(Set(seen), Set(["totals", "models", "levels", "sparkline"]))
+    }
+
+    func testSparklineQueryOnlyFiresWithBreakdown() async throws {
+        var seen: [String] = []
+        URLProtocolMock.requestHandler = { [weak self] request in
+            guard let self else { throw URLError(.cancelled) }
+            seen.append(self.classify(request))
+            return try self.okResponse(for: request, body: #"{"data":[]}"#)
+        }
+
+        _ = try await client.fetchDailyMetrics(
+            host: "https://example.test", publicKey: "pk", secretKey: "sk",
+            now: Date(timeIntervalSince1970: 1_700_000_000), options: .totalsOnly
+        )
+        XCTAssertFalse(seen.contains("sparkline"))
+
+        seen.removeAll()
+        _ = try await client.fetchDailyMetrics(
+            host: "https://example.test", publicKey: "pk", secretKey: "sk",
+            now: Date(timeIntervalSince1970: 1_700_000_000), options: .full
+        )
+        XCTAssertTrue(seen.contains("sparkline"))
+    }
+
+    func testSparkline429RethrowsRateLimited() async {
+        URLProtocolMock.requestHandler = { [weak self] request in
+            guard let self else { throw URLError(.cancelled) }
+            switch self.classify(request) {
+            case "totals":
+                return try self.okResponse(for: request, body: #"{"data":[{"sum_totalCost":"1"}]}"#)
+            case "sparkline":
+                return try self.okResponse(for: request, body: "slow", status: 429, headers: ["Retry-After": "30"])
+            default:
+                return try self.okResponse(for: request, body: #"{"data":[]}"#)
+            }
+        }
+
+        do {
+            _ = try await client.fetchDailyMetrics(
+                host: "https://example.test", publicKey: "pk", secretKey: "sk",
+                now: Date(timeIntervalSince1970: 1_700_000_000), options: .full
+            )
+            XCTFail("Expected throw")
+        } catch {
+            guard case .rateLimited = AppError.map(error) else {
+                return XCTFail("Expected rateLimited, got \(error)")
+            }
+        }
+    }
+
+    func testSparkline500ReturnsTotalsAndLeavesSparklineUnavailable() async throws {
+        URLProtocolMock.requestHandler = { [weak self] request in
+            guard let self else { throw URLError(.cancelled) }
+            switch self.classify(request) {
+            case "totals":
+                return try self.okResponse(for: request, body: #"{"data":[{"sum_totalCost":"2"}]}"#)
+            case "sparkline":
+                return try self.okResponse(for: request, body: "failed", status: 500)
+            default:
+                return try self.okResponse(for: request, body: #"{"data":[]}"#)
+            }
+        }
+
+        let metrics = try await client.fetchDailyMetrics(
+            host: "https://example.test", publicKey: "pk", secretKey: "sk",
+            now: Date(timeIntervalSince1970: 1_700_000_000), options: .full
+        )
+
+        XCTAssertEqual(metrics.totalCost, 2)
+        XCTAssertTrue(metrics.sparkline.isEmpty)
+        XCTAssertEqual(metrics.sparklineQuerySucceeded, false)
     }
 
     func testModelsFailureStillReturnsTotals() async throws {
@@ -358,8 +432,8 @@ final class LangfuseAPIClientTests: XCTestCase {
 
         let capturedPaths = lock.withLock { paths }
         XCTAssertEqual(capturedPaths.first, "/api/public/v2/metrics")
-        XCTAssertEqual(capturedPaths.count, 4)
-        XCTAssertEqual(capturedPaths.dropFirst().filter { $0 == "/api/public/metrics" }.count, 3)
+        XCTAssertEqual(capturedPaths.count, 5)
+        XCTAssertEqual(capturedPaths.dropFirst().filter { $0 == "/api/public/metrics" }.count, 4)
         XCTAssertEqual(metrics.totalCost!, 4.25, accuracy: 0.0001)
         XCTAssertEqual(metrics.totalTokens!, 1200, accuracy: 0.0001)
         XCTAssertEqual(metrics.observationCount!, 9, accuracy: 0.0001)

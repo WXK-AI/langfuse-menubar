@@ -109,6 +109,29 @@ final class MetricsQueryBuilderTests: XCTestCase {
         XCTAssertEqual(dimensions?.first?["field"] as? String, "level")
     }
 
+    func testWeeklyCostSeriesQueryEncoding() throws {
+        let from = Date(timeIntervalSince1970: 1_700_000_000)
+        let to = from.addingTimeInterval(3600)
+        let query = MetricsQueryBuilder.weeklyCostSeriesQuery(from: from, to: to)
+
+        XCTAssertEqual(query.view, "observations")
+        XCTAssertEqual(query.metrics.map(\.measure), ["totalCost"])
+        XCTAssertEqual(query.metrics.map(\.aggregation), ["sum"])
+        XCTAssertTrue(query.dimensions.isEmpty)
+        XCTAssertEqual(query.timeDimension?.granularity, "day")
+        XCTAssertEqual(query.orderBy.map(\.field), ["time_dimension"])
+        XCTAssertEqual(query.orderBy.map(\.direction), ["asc"])
+        XCTAssertEqual(query.config.row_limit, 10)
+
+        let json = try MetricsQueryBuilder.encodeToJSONString(query)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        let timeDimension = try XCTUnwrap(object["timeDimension"] as? [String: Any])
+        XCTAssertEqual(timeDimension["granularity"] as? String, "day")
+        let orderBy = try XCTUnwrap(object["orderBy"] as? [[String: Any])
+        XCTAssertEqual(orderBy.first?["field"] as? String, "time_dimension")
+        XCTAssertEqual(orderBy.first?["direction"] as? String, "asc")
+    }
+
     /// Metrics API v2 supports one dimensions set per query — never dual-group.
     func testNoDualDimensionQueryExists() {
         let totals = MetricsQueryBuilder.dailyTotalsQuery(from: from, to: to)

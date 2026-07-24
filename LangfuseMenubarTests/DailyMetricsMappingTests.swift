@@ -2,6 +2,77 @@ import XCTest
 @testable import LangfuseMenubar
 
 final class DailyMetricsMappingTests: XCTestCase {
+    private var utcCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return calendar
+    }
+
+    func testSparklineGapFillsSevenDaysOldestFirst() throws {
+        let now = Date(timeIntervalSince1970: 1_735_689_600) // 2025-01-01 00:00 UTC
+        let totals = try MetricsResponseDecoder.decode(Data(#"{"data":[{"sum_totalCost":"1"}]}"#.utf8))
+        let sparkline = try MetricsResponseDecoder.decode(Data(#"{"data":[{"time_dimension":"2024-12-26","sum_totalCost":"2.5"},{"time_dimension":"2024-12-28T00:00:00.000Z","sum_totalCost":4}]}"#.utf8))
+
+        let metrics = DailyMetricsAssembler.assemble(
+            totals: totals,
+            models: nil,
+            levels: nil,
+            sparkline: sparkline,
+            includeBreakdown: true,
+            now: now,
+            calendar: utcCalendar
+        )
+
+        XCTAssertEqual(metrics.sparkline.count, 7)
+        XCTAssertEqual(metrics.sparkline.map { $0.cost }, [2.5, 0, 4, 0, 0, 0, 0])
+        XCTAssertEqual(metrics.sparkline.first?.day, utcCalendar.startOfDay(for: Date(timeIntervalSince1970: 1_735_344_000)))
+        XCTAssertEqual(metrics.sparkline.last?.day, utcCalendar.startOfDay(for: now))
+        XCTAssertEqual(metrics.sparklineRefreshedAt, now)
+        XCTAssertEqual(metrics.sparklineQuerySucceeded, true)
+    }
+
+    func testSparklineKeepsNilCostForReturnedDayButZeroFillsMissingDay() throws {
+        let now = Date(timeIntervalSince1970: 1_735_689_600)
+        let totals = try MetricsResponseDecoder.decode(Data(#"{"data":[{}]}"#.utf8))
+        let sparkline = try MetricsResponseDecoder.decode(Data(#"{"data":[{"time_dimension":"2024-12-31","sum_totalCost":null}]}"#.utf8))
+
+        let metrics = DailyMetricsAssembler.assemble(
+            totals: totals,
+            models: nil,
+            levels: nil,
+            sparkline: sparkline,
+            now: now,
+            calendar: utcCalendar
+        )
+
+        XCTAssertEqual(metrics.sparkline.count, 7)
+        XCTAssertNil(metrics.sparkline[5].cost)
+        XCTAssertEqual(metrics.sparkline[0].cost, 0)
+    }
+
+    func testSparklineQueryFailurePreservesPreviousDataOnMerge() throws {
+        let previous = DailyMetrics(
+            totalCost: 1,
+            sparkline: [DailyCostPoint(day: Date(timeIntervalSince1970: 10), cost: 3)],
+            sparklineRefreshedAt: Date(timeIntervalSince1970: 10)
+        )
+        let fetched = DailyMetrics(
+            totalCost: 2,
+            sparkline: [],
+            sparklineQuerySucceeded: false
+        )
+
+        let merged = DailyMetricsAssembler.merge(
+            previous: previous,
+            fetched: fetched,
+            includeBreakdown: true,
+            at: Date(timeIntervalSince1970: 20)
+        )
+
+        XCTAssertEqual(merged.sparkline, previous.sparkline)
+        XCTAssertEqual(merged.sparklineRefreshedAt, previous.sparklineRefreshedAt)
+        XCTAssertNil(merged.sparklineQuerySucceeded)
+    }
     func testAssemblesFullPack() throws {
         let totalsJSON = #"{"data":[{"sum_totalCost":"1.42","sum_totalTokens":12400,"count_count":"37","avg_latency":412.5,"p95_latency":"980"}]}"#
         let modelsJSON = #"{"data":[{"providedModelName":"gpt-4o","sum_totalCost":"0.90"},{"providedModelName":"claude-3-5-sonnet","sum_totalCost":0.40},{"providedModelName":"gpt-4o-mini","sum_totalCost":"0.12"}]}"#

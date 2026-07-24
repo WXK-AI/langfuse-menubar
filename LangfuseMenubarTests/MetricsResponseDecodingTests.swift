@@ -2,6 +2,13 @@ import XCTest
 @testable import LangfuseMenubar
 
 final class MetricsResponseDecodingTests: XCTestCase {
+    func testTimeDimensionAccessorSupportsISODateAndNumericCost() throws {
+        let response = try MetricsResponseDecoder.decode(Data(#"{"data":[{"time_dimension":"2025-01-02","sum_totalCost":1.25}]}"#.utf8))
+
+        XCTAssertEqual(response.data.first?.timeDimensionValue, "2025-01-02")
+        XCTAssertEqual(response.data.first?.sumTotalCost, 1.25)
+    }
+
     func testDecodesStringCost() throws {
         let json = #"{"data":[{"sum_totalCost":"1.42"}]}"#
         let data = Data(json.utf8)

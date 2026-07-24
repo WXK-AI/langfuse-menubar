@@ -9,6 +9,7 @@ enum DailyMetricsAssembler {
     ///     failed (non-fatal) or was not requested.
     ///   - levels: Optional count-by-level response. Pass `nil` when the level query
     ///     failed (non-fatal) or was not requested.
+    ///   - sparkline: Optional time-dimension response. Pass `nil` when it failed.
     ///   - includeBreakdown: When false, breakdown fields stay empty/nil and
     ///     per-section breakdown stamps are nil (caller should preserve prior breakdown).
     ///   - now: Timestamp stamped on totals (and each successful secondary section).
@@ -17,9 +18,11 @@ enum DailyMetricsAssembler {
         totals: MetricsResponse,
         models: MetricsResponse?,
         levels: MetricsResponse?,
+        sparkline: MetricsResponse? = nil,
         includeBreakdown: Bool = true,
         now: Date = Date(),
-        compatibilityDegraded: Bool = false
+        compatibilityDegraded: Bool = false,
+        calendar: Calendar = .current
     ) -> DailyMetrics {
         let first = totals.firstRow
 
@@ -32,19 +35,26 @@ enum DailyMetricsAssembler {
                 p95LatencyMs: first?.p95Latency,
                 errorCount: nil,
                 topModels: [],
+                sparkline: [],
                 totalsRefreshedAt: now,
                 modelsRefreshedAt: nil,
                 levelsRefreshedAt: nil,
+                sparklineRefreshedAt: nil,
                 compatibilityDegraded: compatibilityDegraded,
                 modelsQuerySucceeded: nil,
-                levelsQuerySucceeded: nil
+                levelsQuerySucceeded: nil,
+                sparklineQuerySucceeded: nil
             )
         }
 
         let modelsOK = models != nil
         let levelsOK = levels != nil
+        let sparklineOK = sparkline != nil
         let topModels = models.map { Self.topModels(from: $0) } ?? []
         let errorCount: Double? = levels.map { Self.errorCount(from: $0) }
+        let sparklinePoints = sparkline.map {
+            Self.dailyCostPoints(from: $0, now: now, calendar: calendar)
+        } ?? []
 
         return DailyMetrics(
             totalCost: first?.sumTotalCost,
@@ -54,12 +64,15 @@ enum DailyMetricsAssembler {
             p95LatencyMs: first?.p95Latency,
             errorCount: errorCount,
             topModels: topModels,
+            sparkline: sparklinePoints,
             totalsRefreshedAt: now,
             modelsRefreshedAt: modelsOK ? now : nil,
             levelsRefreshedAt: levelsOK ? now : nil,
+            sparklineRefreshedAt: sparklineOK ? now : nil,
             compatibilityDegraded: compatibilityDegraded,
             modelsQuerySucceeded: modelsOK,
-            levelsQuerySucceeded: levelsOK
+            levelsQuerySucceeded: levelsOK,
+            sparklineQuerySucceeded: sparklineOK
         )
     }
 
@@ -105,6 +118,7 @@ enum DailyMetricsAssembler {
 
         let modelsOK = fetched.modelsQuerySucceeded == true
         let levelsOK = fetched.levelsQuerySucceeded == true
+        let sparklineOK = fetched.sparklineQuerySucceeded == true
 
         if modelsOK {
             result.topModels = fetched.topModels
@@ -113,6 +127,10 @@ enum DailyMetricsAssembler {
         if levelsOK {
             result.errorCount = fetched.errorCount
             result.levelsRefreshedAt = fetched.levelsRefreshedAt ?? date
+        }
+        if sparklineOK {
+            result.sparkline = fetched.sparkline
+            result.sparklineRefreshedAt = fetched.sparklineRefreshedAt ?? date
         }
         result.clearFetchMetadata()
         return result
@@ -147,5 +165,62 @@ enum DailyMetricsAssembler {
             }
         }
         return total
+    }
+
+    private static func dailyCostPoints(
+        from response: MetricsResponse,
+        now: Date,
+        calendar: Calendar
+    ) -> [DailyCostPoint] {
+        let today = calendar.startOfDay(for: now)
+        let days = (0..<7).compactMap {
+            calendar.date(byAdding: .day, value: $0 - 6, to: today)
+        }
+        var costsByDay: [Date: Double] = [:]
+        var nilCostDays: Set<Date> = []
+        var validRowCount = 0
+
+        for row in response.data {
+            guard let rawDay = row.timeDimensionValue,
+                  let day = Self.localDay(for: rawDay, calendar: calendar),
+                  days.contains(day) else { continue }
+            validRowCount += 1
+            if let cost = row.sumTotalCost {
+                costsByDay[day] = cost
+                nilCostDays.remove(day)
+            } else if costsByDay[day] == nil {
+                nilCostDays.insert(day)
+            }
+        }
+
+        // A successful empty response means no history to show. A non-empty response
+        // gets a complete seven-day window with missing days zero-filled.
+        guard validRowCount > 0 else { return [] }
+        return days.map { day in
+            let cost = costsByDay[day] ?? (nilCostDays.contains(day) ? nil : 0)
+            return DailyCostPoint(day: day, cost: cost)
+        }
+    }
+
+    private static func localDay(for rawValue: String, calendar: Calendar) -> Date? {
+        let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.count == 10 {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.calendar = calendar
+            formatter.timeZone = calendar.timeZone
+            formatter.dateFormat = "yyyy-MM-dd"
+            if let date = formatter.date(from: value) {
+                return calendar.startOfDay(for: date)
+            }
+        }
+
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = formatter.date(from: value) {
+            return calendar.startOfDay(for: date)
+        }
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.date(from: value).map { calendar.startOfDay(for: $0) }
     }
 }

@@ -49,6 +49,8 @@ struct MetricsResponse: Decodable, Equatable, Sendable {
             storage[key]?.stringValue
         }
 
+        var timeDimensionValue: String? { dimensionValue("time_dimension") }
+
         var sumTotalCost: Double? { double(forKey: "sum_totalCost") }
         var sumTotalTokens: Double? { double(forKey: "sum_totalTokens") }
         var countCount: Double? { double(forKey: "count_count") }

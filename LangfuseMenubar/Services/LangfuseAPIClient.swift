@@ -2,9 +2,9 @@ import Foundation
 
 /// Options controlling which Metrics API queries a single fetch issues.
 struct MetricsFetchOptions: Sendable, Equatable {
-    /// When true, also run the breakdown pack (cost-by-model + count-by-level).
+    /// When true, also run the breakdown pack (cost-by-model + count-by-level + daily cost sparkline).
     /// Langfuse Metrics API v2 allows one dimensions set per query, so breakdown
-    /// still needs two HTTP requests (models + levels), fired together when due.
+    /// still needs three HTTP requests, fired together when due.
     var includeBreakdown: Bool
 
     init(includeBreakdown: Bool = true) {
@@ -120,11 +120,12 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
             )
         }
 
-        // Breakdown pack: two separate one-dimension queries (API cannot combine dimensions).
+        // Breakdown pack: three separate queries (API cannot combine dimensions/time series).
         // Fired together with async let only when includeBreakdown is true.
         // Secondary 429s are rethrown so AppModel can pause metrics; other errors stay optional.
         let models: MetricsResponse?
         let levels: MetricsResponse?
+        let sparkline: MetricsResponse?
         if options.includeBreakdown {
             let modelsQuery = try MetricsQueryBuilder.encodeToJSONString(
                 MetricsQueryBuilder.costByModelQuery(from: bounds.start, to: bounds.end)
@@ -132,9 +133,26 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
             let levelsQuery = try MetricsQueryBuilder.encodeToJSONString(
                 MetricsQueryBuilder.countByLevelQuery(from: bounds.start, to: bounds.end)
             )
+            let calendar = Calendar.current
+            let todayStart = calendar.startOfDay(for: now)
+            let weeklyStart = calendar.date(byAdding: .day, value: -6, to: todayStart) ?? todayStart
+            let sparklineQuery = try MetricsQueryBuilder.encodeToJSONString(
+                MetricsQueryBuilder.weeklyCostSeriesQuery(from: weeklyStart, to: now)
+            )
 
-            let modelsURL = try metricsURLWithQuery(metricsURL, queryJSON: modelsQuery)
-            let levelsURL = try metricsURLWithQuery(metricsURL, queryJSON: levelsQuery)
+            // Hoist all throwing URL construction before async let (Swift 6 strict concurrency).
+            let modelsURL = try metricsURLWithQuery(
+                metricsURL,
+                queryJSON: modelsQuery
+            )
+            let levelsURL = try metricsURLWithQuery(
+                metricsURL,
+                queryJSON: levelsQuery
+            )
+            let sparklineURL = try metricsURLWithQuery(
+                metricsURL,
+                queryJSON: sparklineQuery
+            )
 
             async let modelsResult: Result<MetricsResponse?, Error> = Self.fetchOptionalMetrics(
                 url: modelsURL,
@@ -150,16 +168,23 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
                 timeout: Self.optionalTimeout,
                 session: urlSession
             )
+            async let sparklineResult: Result<MetricsResponse?, Error> = Self.fetchOptionalMetrics(
+                url: sparklineURL,
+                publicKey: publicKey,
+                secretKey: secretKey,
+                timeout: Self.optionalTimeout,
+                session: urlSession
+            )
 
             let mRes = await modelsResult
             let lRes = await levelsResult
+            let sRes = await sparklineResult
 
-            // Prefer rethrowing rate limits from either secondary query.
-            if case .failure(let error) = mRes, case .rateLimited = AppError.map(error) {
-                throw AppError.map(error)
-            }
-            if case .failure(let error) = lRes, case .rateLimited = AppError.map(error) {
-                throw AppError.map(error)
+            // Prefer rethrowing rate limits from any secondary query.
+            for result in [mRes, lRes, sRes] {
+                if case .failure(let error) = result, case .rateLimited = AppError.map(error) {
+                    throw AppError.map(error)
+                }
             }
 
             switch mRes {
@@ -174,15 +199,23 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
             case .failure:
                 levels = nil
             }
+            switch sRes {
+            case .success(let value):
+                sparkline = value
+            case .failure:
+                sparkline = nil
+            }
         } else {
             models = nil
             levels = nil
+            sparkline = nil
         }
 
         return DailyMetricsAssembler.assemble(
             totals: totalsResult.response,
             models: models,
             levels: levels,
+            sparkline: sparkline,
             includeBreakdown: options.includeBreakdown,
             now: now,
             compatibilityDegraded: totalsResult.compatibilityDegraded
