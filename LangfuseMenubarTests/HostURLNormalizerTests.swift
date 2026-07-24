@@ -96,6 +96,18 @@ final class HostURLNormalizerTests: XCTestCase {
         XCTAssertEqual(metrics.absoluteString, "https://example.com/langfuse/api/public/v2/metrics")
     }
 
+    func testLegacyMetricsURLJoin() throws {
+        let host = try HostURLNormalizer.normalize("http://127.0.0.1:3000/")
+        let metrics = HostURLNormalizer.legacyMetricsURL(host: host)
+        XCTAssertEqual(metrics.absoluteString, "http://127.0.0.1:3000/api/public/metrics")
+    }
+
+    func testLegacyMetricsURLWithBasePath() throws {
+        let host = try HostURLNormalizer.normalize("https://example.com/langfuse")
+        let metrics = HostURLNormalizer.legacyMetricsURL(host: host)
+        XCTAssertEqual(metrics.absoluteString, "https://example.com/langfuse/api/public/metrics")
+    }
+
     func testHttpsHostPathBaseAcceptedAndMetricsURL() throws {
         let host = try HostURLNormalizer.normalize("https://host.example/path/base")
         XCTAssertEqual(host.absoluteString, "https://host.example/path/base")
@@ -118,6 +130,24 @@ final class HostURLNormalizerTests: XCTestCase {
         XCTAssertEqual(
             observations.absoluteString,
             "https://example.com/langfuse/api/public/v2/observations"
+        )
+    }
+
+    func testLegacyObservationsURLJoin() throws {
+        let host = try HostURLNormalizer.normalize("http://localhost:3000/")
+        let observations = HostURLNormalizer.legacyObservationsURL(host: host)
+        XCTAssertEqual(
+            observations.absoluteString,
+            "http://localhost:3000/api/public/observations"
+        )
+    }
+
+    func testLegacyObservationsURLWithBasePath() throws {
+        let host = try HostURLNormalizer.normalize("https://example.com/langfuse")
+        let observations = HostURLNormalizer.legacyObservationsURL(host: host)
+        XCTAssertEqual(
+            observations.absoluteString,
+            "https://example.com/langfuse/api/public/observations"
         )
     }
 }

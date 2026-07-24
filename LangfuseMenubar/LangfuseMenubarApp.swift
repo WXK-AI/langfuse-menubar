@@ -14,10 +14,16 @@ struct LangfuseMenubarApp: App {
             if model.menuBarMetric == .icon {
                 Image(systemName: "waveform.path.ecg")
                     .accessibilityLabel("Langfuse")
+                    .onAppear {
+                        model.onAppear()
+                    }
             } else {
                 Text(nativeMenuBarTitle)
                     .monospacedDigit()
                     .accessibilityLabel("Langfuse, \(nativeMenuBarTitle)")
+                    .onAppear {
+                        model.onAppear()
+                    }
             }
         }
         .menuBarExtraStyle(.window)

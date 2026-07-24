@@ -312,6 +312,129 @@ final class LangfuseAPIClientTests: XCTestCase {
         XCTAssertTrue(metrics.compatibilityDegraded)
     }
 
+    func testMetricsV2NotFoundFallsBackToLegacyEndpoint() async throws {
+        let lock = NSLock()
+        var paths: [String] = []
+        URLProtocolMock.requestHandler = { [weak self] request in
+            guard let self else { throw URLError(.cancelled) }
+            let path = request.url?.path ?? ""
+            lock.withLock {
+                paths.append(path)
+            }
+
+            if path == "/api/public/v2/metrics" {
+                return try self.okResponse(for: request, body: "missing", status: 404)
+            }
+
+            XCTAssertEqual(path, "/api/public/metrics")
+            switch self.classify(request) {
+            case "totals":
+                return try self.okResponse(
+                    for: request,
+                    body: #"{"data":[{"sum_totalCost":"4.25","sum_totalTokens":1200,"count_count":"9","avg_latency":125,"p95_latency":400}]}"#
+                )
+            case "models":
+                return try self.okResponse(
+                    for: request,
+                    body: #"{"data":[{"providedModelName":"local-model","sum_totalCost":"3.5"}]}"#
+                )
+            case "levels":
+                return try self.okResponse(
+                    for: request,
+                    body: #"{"data":[{"level":"ERROR","count_count":"2"}]}"#
+                )
+            default:
+                return try self.okResponse(for: request, body: #"{"data":[]}"#)
+            }
+        }
+
+        let metrics = try await client.fetchDailyMetrics(
+            host: "https://example.test",
+            publicKey: "pk",
+            secretKey: "sk",
+            now: Date(timeIntervalSince1970: 1_700_000_000),
+            options: .full
+        )
+
+        let capturedPaths = lock.withLock { paths }
+        XCTAssertEqual(capturedPaths.first, "/api/public/v2/metrics")
+        XCTAssertEqual(capturedPaths.count, 4)
+        XCTAssertEqual(capturedPaths.dropFirst().filter { $0 == "/api/public/metrics" }.count, 3)
+        XCTAssertEqual(metrics.totalCost!, 4.25, accuracy: 0.0001)
+        XCTAssertEqual(metrics.totalTokens!, 1200, accuracy: 0.0001)
+        XCTAssertEqual(metrics.observationCount!, 9, accuracy: 0.0001)
+        XCTAssertEqual(metrics.topModels.first?.name, "local-model")
+        XCTAssertEqual(metrics.errorCount!, 2, accuracy: 0.0001)
+        XCTAssertFalse(metrics.compatibilityDegraded)
+    }
+
+    func testMetricsUnauthorizedDoesNotTryLegacyEndpoint() async {
+        let lock = NSLock()
+        var paths: [String] = []
+        URLProtocolMock.requestHandler = { [weak self] request in
+            guard let self else { throw URLError(.cancelled) }
+            lock.withLock {
+                paths.append(request.url?.path ?? "")
+            }
+            return try self.okResponse(for: request, body: "unauthorized", status: 401)
+        }
+
+        do {
+            _ = try await client.fetchDailyMetrics(
+                host: "https://example.test",
+                publicKey: "pk",
+                secretKey: "sk",
+                now: Date(timeIntervalSince1970: 1_700_000_000),
+                options: .totalsOnly
+            )
+            XCTFail("Expected throw")
+        } catch {
+            XCTAssertEqual(AppError.map(error), .unauthorized)
+        }
+
+        XCTAssertEqual(lock.withLock { paths }, ["/api/public/v2/metrics"])
+    }
+
+    func testLegacyMetricsCanUseCostOnlyCompatibilityFallback() async throws {
+        let lock = NSLock()
+        var legacyTotalsHits = 0
+        var legacyCostOnlyHits = 0
+        URLProtocolMock.requestHandler = { [weak self] request in
+            guard let self else { throw URLError(.cancelled) }
+            let path = request.url?.path ?? ""
+            if path == "/api/public/v2/metrics" {
+                return try self.okResponse(for: request, body: "missing", status: 404)
+            }
+
+            switch self.classify(request) {
+            case "totals":
+                lock.withLock { legacyTotalsHits += 1 }
+                return try self.okResponse(for: request, body: "unsupported", status: 400)
+            case "costOnly":
+                lock.withLock { legacyCostOnlyHits += 1 }
+                return try self.okResponse(
+                    for: request,
+                    body: #"{"data":[{"sum_totalCost":"6.75"}]}"#
+                )
+            default:
+                return try self.okResponse(for: request, body: #"{"data":[]}"#)
+            }
+        }
+
+        let metrics = try await client.fetchDailyMetrics(
+            host: "https://example.test",
+            publicKey: "pk",
+            secretKey: "sk",
+            now: Date(timeIntervalSince1970: 1_700_000_000),
+            options: .totalsOnly
+        )
+
+        XCTAssertEqual(lock.withLock { legacyTotalsHits }, 1)
+        XCTAssertEqual(lock.withLock { legacyCostOnlyHits }, 1)
+        XCTAssertEqual(metrics.totalCost!, 6.75, accuracy: 0.0001)
+        XCTAssertTrue(metrics.compatibilityDegraded)
+    }
+
     func testModels429RethrowsRateLimited() async {
         URLProtocolMock.requestHandler = { [weak self] request in
             guard let self else { throw URLError(.cancelled) }
@@ -546,6 +669,75 @@ final class LangfuseAPIClientTests: XCTestCase {
                 return XCTFail("Expected notFound, got \(mapped)")
             }
         }
+    }
+
+    func testFetchLatestActivityV2NotFoundFallsBackToLegacyEndpoint() async throws {
+        let lock = NSLock()
+        var capturedURLs: [URL] = []
+        URLProtocolMock.requestHandler = { [weak self] request in
+            guard let self else { throw URLError(.cancelled) }
+            let url = try XCTUnwrap(request.url)
+            lock.withLock {
+                capturedURLs.append(url)
+            }
+            if url.path == "/api/public/v2/observations" {
+                return try self.okResponse(for: request, body: "missing", status: 404)
+            }
+            XCTAssertEqual(url.path, "/api/public/observations")
+            return try self.okResponse(
+                for: request,
+                body: #"{"data":[{"startTime":"2025-02-03T04:05:06.000Z"}]}"#
+            )
+        }
+
+        let activity = try await client.fetchLatestActivity(
+            host: "https://example.test",
+            publicKey: "pk",
+            secretKey: "sk"
+        )
+
+        XCTAssertEqual(
+            activity,
+            ObservationsResponseDecoder.parseISO8601("2025-02-03T04:05:06.000Z")
+        )
+        let urls = lock.withLock { capturedURLs }
+        XCTAssertEqual(urls.count, 2)
+        XCTAssertEqual(urls[0].path, "/api/public/v2/observations")
+        XCTAssertEqual(urls[1].path, "/api/public/observations")
+
+        let legacyItems = URLComponents(
+            url: urls[1],
+            resolvingAgainstBaseURL: false
+        )?.queryItems ?? []
+        XCTAssertNil(legacyItems.first(where: { $0.name == "fields" }))
+        XCTAssertEqual(legacyItems.first(where: { $0.name == "limit" })?.value, "1")
+        XCTAssertNotNil(legacyItems.first(where: { $0.name == "fromStartTime" })?.value)
+        XCTAssertNotNil(legacyItems.first(where: { $0.name == "toStartTime" })?.value)
+    }
+
+    func testFetchLatestActivityUnauthorizedDoesNotTryLegacyEndpoint() async {
+        let lock = NSLock()
+        var paths: [String] = []
+        URLProtocolMock.requestHandler = { [weak self] request in
+            guard let self else { throw URLError(.cancelled) }
+            lock.withLock {
+                paths.append(request.url?.path ?? "")
+            }
+            return try self.okResponse(for: request, body: "unauthorized", status: 401)
+        }
+
+        do {
+            _ = try await client.fetchLatestActivity(
+                host: "https://example.test",
+                publicKey: "pk",
+                secretKey: "sk"
+            )
+            XCTFail("Expected throw")
+        } catch {
+            XCTAssertEqual(AppError.map(error), .unauthorized)
+        }
+
+        XCTAssertEqual(lock.withLock { paths }, ["/api/public/v2/observations"])
     }
 
     func testFetchLatestActivity429ThrowsRateLimited() async {

@@ -84,39 +84,40 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
         options: MetricsFetchOptions = .full
     ) async throws -> DailyMetrics {
         let baseURL = try HostURLNormalizer.normalize(host)
-        let metricsURL = HostURLNormalizer.metricsURL(host: baseURL)
+        var metricsURL = HostURLNormalizer.metricsURL(host: baseURL)
         let bounds = DateRangeCalculator.localDayBounds(now: now)
 
         let totalsQuery = try MetricsQueryBuilder.encodeToJSONString(
             MetricsQueryBuilder.dailyTotalsQuery(from: bounds.start, to: bounds.end)
         )
+        let costOnlyQuery = try MetricsQueryBuilder.encodeToJSONString(
+            MetricsQueryBuilder.todayCostQuery(from: bounds.start, to: bounds.end)
+        )
 
         // Totals first so a 429/error does not spend breakdown quota.
-        let totals: MetricsResponse
-        var compatibilityDegraded = false
+        let totalsResult: (response: MetricsResponse, compatibilityDegraded: Bool)
         do {
-            let tData = try await performAuthenticatedGET(
-                url: try metricsURLWithQuery(metricsURL, queryJSON: totalsQuery),
+            totalsResult = try await fetchRequiredTotals(
+                metricsURL: metricsURL,
+                totalsQuery: totalsQuery,
+                costOnlyQuery: costOnlyQuery,
                 publicKey: publicKey,
-                secretKey: secretKey,
-                timeout: Self.primaryTimeout
+                secretKey: secretKey
             )
-            totals = try MetricsResponseDecoder.decode(tData)
         } catch {
             let mapped = AppError.map(error)
-            guard case .httpStatus(400, _) = mapped else { throw mapped }
-            // On 400 from multi-metric (older self-hosted), fall back once to cost-only.
-            let costOnlyQuery = try MetricsQueryBuilder.encodeToJSONString(
-                MetricsQueryBuilder.todayCostQuery(from: bounds.start, to: bounds.end)
-            )
-            let costData = try await performAuthenticatedGET(
-                url: try metricsURLWithQuery(metricsURL, queryJSON: costOnlyQuery),
+            guard case .notFound = mapped else { throw mapped }
+
+            // Metrics API v2 is available on newer Langfuse releases. Self-hosted
+            // v3 exposes the same query contract at the legacy public path.
+            metricsURL = HostURLNormalizer.legacyMetricsURL(host: baseURL)
+            totalsResult = try await fetchRequiredTotals(
+                metricsURL: metricsURL,
+                totalsQuery: totalsQuery,
+                costOnlyQuery: costOnlyQuery,
                 publicKey: publicKey,
-                secretKey: secretKey,
-                timeout: Self.primaryTimeout
+                secretKey: secretKey
             )
-            totals = try MetricsResponseDecoder.decode(costData)
-            compatibilityDegraded = true
         }
 
         // Breakdown pack: two separate one-dimension queries (API cannot combine dimensions).
@@ -179,16 +180,16 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
         }
 
         return DailyMetricsAssembler.assemble(
-            totals: totals,
+            totals: totalsResult.response,
             models: models,
             levels: levels,
             includeBreakdown: options.includeBreakdown,
             now: now,
-            compatibilityDegraded: compatibilityDegraded
+            compatibilityDegraded: totalsResult.compatibilityDegraded
         )
     }
 
-    /// Latest observation activity via Observations API v2: `fields=core&limit=1` plus a 7-day window.
+    /// Latest observation activity via Observations API v2, with a v3 legacy-path fallback.
     /// Returns the first observation's `startTime`, or `nil` when the list is empty.
     /// Throws on HTTP errors including 429 (caller applies rate-limit pause). Soft-callers may swallow non-429.
     func fetchLatestActivity(
@@ -197,30 +198,40 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
         secretKey: String
     ) async throws -> Date? {
         let baseURL = try HostURLNormalizer.normalize(host)
-        let observationsURL = HostURLNormalizer.observationsURL(host: baseURL)
-        var components = URLComponents(url: observationsURL, resolvingAgainstBaseURL: false)
         let now = Date()
-        let from = now.addingTimeInterval(-Self.activityLookback)
-        let isoFormatter = Self.iso8601Formatter
-        // Hard privacy rule: fields must be exactly "core"; limit must be 1.
-        // Bound the window so empty hosts do not scan unbounded history.
-        components?.queryItems = [
-            URLQueryItem(name: "fields", value: "core"),
-            URLQueryItem(name: "limit", value: "1"),
-            URLQueryItem(name: "fromStartTime", value: isoFormatter.string(from: from)),
-            URLQueryItem(name: "toStartTime", value: isoFormatter.string(from: now)),
-        ]
-        guard let url = components?.url else {
-            throw AppError.invalidHost("Could not build observations URL.")
-        }
-
-        let data = try await performAuthenticatedGET(
-            url: url,
-            publicKey: publicKey,
-            secretKey: secretKey,
-            timeout: Self.optionalTimeout
+        let v2URL = try observationsURLWithQuery(
+            HostURLNormalizer.observationsURL(host: baseURL),
+            includeCoreFields: true,
+            now: now
         )
-        return try ObservationsResponseDecoder.latestActivity(from: data)
+
+        do {
+            let data = try await performAuthenticatedGET(
+                url: v2URL,
+                publicKey: publicKey,
+                secretKey: secretKey,
+                timeout: Self.optionalTimeout
+            )
+            return try ObservationsResponseDecoder.latestActivity(from: data)
+        } catch {
+            let mapped = AppError.map(error)
+            guard case .notFound = mapped else { throw mapped }
+
+            // Langfuse v3 has no field-pack selector. The decoder reads startTime
+            // only and ignores every other response field; no body is logged.
+            let legacyURL = try observationsURLWithQuery(
+                HostURLNormalizer.legacyObservationsURL(host: baseURL),
+                includeCoreFields: false,
+                now: now
+            )
+            let data = try await performAuthenticatedGET(
+                url: legacyURL,
+                publicKey: publicKey,
+                secretKey: secretKey,
+                timeout: Self.optionalTimeout
+            )
+            return try ObservationsResponseDecoder.latestActivity(from: data)
+        }
     }
 
     // MARK: - HTTP
@@ -266,11 +277,66 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
         }
     }
 
+    /// Fetches required totals at one metrics endpoint. A 400 from a multi-metric
+    /// query gets one cost-only retry for older servers; all other errors propagate.
+    private func fetchRequiredTotals(
+        metricsURL: URL,
+        totalsQuery: String,
+        costOnlyQuery: String,
+        publicKey: String,
+        secretKey: String
+    ) async throws -> (response: MetricsResponse, compatibilityDegraded: Bool) {
+        do {
+            let data = try await performAuthenticatedGET(
+                url: try metricsURLWithQuery(metricsURL, queryJSON: totalsQuery),
+                publicKey: publicKey,
+                secretKey: secretKey,
+                timeout: Self.primaryTimeout
+            )
+            return (try MetricsResponseDecoder.decode(data), false)
+        } catch {
+            let mapped = AppError.map(error)
+            guard case .httpStatus(400, _) = mapped else { throw mapped }
+
+            let data = try await performAuthenticatedGET(
+                url: try metricsURLWithQuery(metricsURL, queryJSON: costOnlyQuery),
+                publicKey: publicKey,
+                secretKey: secretKey,
+                timeout: Self.primaryTimeout
+            )
+            return (try MetricsResponseDecoder.decode(data), true)
+        }
+    }
+
     private func metricsURLWithQuery(_ metricsURL: URL, queryJSON: String) throws -> URL {
         var components = URLComponents(url: metricsURL, resolvingAgainstBaseURL: false)
         components?.queryItems = [URLQueryItem(name: "query", value: queryJSON)]
         guard let url = components?.url else {
             throw AppError.invalidHost("Could not build metrics URL with query.")
+        }
+        return url
+    }
+
+    private func observationsURLWithQuery(
+        _ observationsURL: URL,
+        includeCoreFields: Bool,
+        now: Date
+    ) throws -> URL {
+        var components = URLComponents(url: observationsURL, resolvingAgainstBaseURL: false)
+        let from = now.addingTimeInterval(-Self.activityLookback)
+        var items: [URLQueryItem] = []
+        if includeCoreFields {
+            // Hard privacy rule for v2: request the core field pack only.
+            items.append(URLQueryItem(name: "fields", value: "core"))
+        }
+        items.append(contentsOf: [
+            URLQueryItem(name: "limit", value: "1"),
+            URLQueryItem(name: "fromStartTime", value: Self.iso8601Formatter.string(from: from)),
+            URLQueryItem(name: "toStartTime", value: Self.iso8601Formatter.string(from: now)),
+        ])
+        components?.queryItems = items
+        guard let url = components?.url else {
+            throw AppError.invalidHost("Could not build observations URL.")
         }
         return url
     }

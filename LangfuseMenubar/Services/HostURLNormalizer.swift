@@ -89,9 +89,19 @@ enum HostURLNormalizer {
         safeAppend(host: host, pathComponents: ["api", "public", "v2", "metrics"])
     }
 
+    /// Legacy `{host}/api/public/metrics` used by self-hosted Langfuse v3.
+    static func legacyMetricsURL(host: URL) -> URL {
+        safeAppend(host: host, pathComponents: ["api", "public", "metrics"])
+    }
+
     /// `{host}/api/public/v2/observations` with safe path join (preserves base path).
     static func observationsURL(host: URL) -> URL {
         safeAppend(host: host, pathComponents: ["api", "public", "v2", "observations"])
+    }
+
+    /// Legacy `{host}/api/public/observations` used by self-hosted Langfuse v3.
+    static func legacyObservationsURL(host: URL) -> URL {
+        safeAppend(host: host, pathComponents: ["api", "public", "observations"])
     }
 
     /// Append path components via `URLComponents` (not string concatenation).
