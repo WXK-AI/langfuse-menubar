@@ -18,6 +18,8 @@ protocol SettingsStoreing: AnyObject {
     var errorRateWarning: Double? { get set }
     /// User intent for SMAppService launch-at-login (reconciled on launch).
     var launchAtLoginDesired: Bool { get set }
+    /// When true, post local macOS notifications on threshold breach edges. Default on.
+    var thresholdNotificationsEnabled: Bool { get set }
 }
 
 final class SettingsStore: SettingsStoreing, @unchecked Sendable {
@@ -37,6 +39,7 @@ final class SettingsStore: SettingsStoreing, @unchecked Sendable {
         static let p95LatencyWarningMs = "p95LatencyWarningMs"
         static let errorRateWarning = "errorRateWarning"
         static let launchAtLoginDesired = "launchAtLoginDesired"
+        static let thresholdNotificationsEnabled = "thresholdNotificationsEnabled"
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -134,6 +137,18 @@ final class SettingsStore: SettingsStoreing, @unchecked Sendable {
     var launchAtLoginDesired: Bool {
         get { defaults.bool(forKey: key(Key.launchAtLoginDesired)) }
         set { defaults.set(newValue, forKey: key(Key.launchAtLoginDesired)) }
+    }
+
+    /// Local threshold-breach notifications. Default **on** when the key is unset.
+    var thresholdNotificationsEnabled: Bool {
+        get {
+            // object-exists check so "missing" stays default true (bool(forKey:) would be false).
+            guard defaults.object(forKey: key(Key.thresholdNotificationsEnabled)) != nil else {
+                return true
+            }
+            return defaults.bool(forKey: key(Key.thresholdNotificationsEnabled))
+        }
+        set { defaults.set(newValue, forKey: key(Key.thresholdNotificationsEnabled)) }
     }
 
     func loadConnection() -> ConnectionConfig {

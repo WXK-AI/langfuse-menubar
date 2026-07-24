@@ -143,6 +143,16 @@ struct SettingsView: View {
 
     private var warningsSection: some View {
         Section {
+            Toggle(
+                "Send notifications for warnings",
+                isOn: Binding(
+                    get: { model.thresholdNotificationsEnabled },
+                    set: { model.applyThresholdNotificationsEnabled($0) }
+                )
+            )
+            .help("Post a macOS notification when a warning threshold is first crossed. Local only — no push server.")
+            .accessibilityHint("Posts a local macOS notification when a warning threshold is first crossed.")
+
             TextField("Daily cost (USD)", text: $model.draftDailyCostWarning)
                 .textFieldStyle(.roundedBorder)
                 .help("Warn when today’s cost reaches this USD amount. Leave empty to disable.")
@@ -155,7 +165,7 @@ struct SettingsView: View {
         } header: {
             Text("Warnings")
         } footer: {
-            Text("Leave a field empty to turn that warning off. Badges use an icon and label (not color alone).")
+            Text("Leave a field empty to turn that warning off. Badges use an icon and label (not color alone). Notifications fire once per breach episode (edge-triggered) and require macOS permission.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

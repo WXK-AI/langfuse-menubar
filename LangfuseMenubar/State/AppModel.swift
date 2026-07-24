@@ -67,6 +67,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var launchAtLoginStatusCaption: String?
     /// Last error from toggling launch at login (cleared on success).
     @Published var launchAtLoginMessage: String?
+    /// When true, post edge-triggered local notifications for threshold breaches. Default on.
+    @Published var thresholdNotificationsEnabled: Bool = true
 
     /// Draft fields for Settings / Onboarding forms.
     @Published var draftDisplayName: String = ""
@@ -84,6 +86,8 @@ final class AppModel: ObservableObject {
     private let launchAtLogin: LaunchAtLoginControlling
     /// Injectable wall-clock (tests pin time; production uses `SystemClock`).
     private let clock: AppClock
+    /// Local threshold-breach notifications (mockable in tests).
+    private let notifier: ThresholdNotifying
     private var refreshTask: Task<Void, Never>?
     private var timerTask: Task<Void, Never>?
     /// Fires shortly after local midnight to roll the “today” metrics window.
@@ -92,6 +96,8 @@ final class AppModel: ObservableObject {
     private var wakeObserver: NSObjectProtocol?
     /// Bumped on each refresh start and connection save so stale in-flight work cannot apply.
     private var refreshGeneration: UInt64 = 0
+    /// Session-scoped active threshold alerts (edge-triggered; not persisted).
+    private var activeThresholdAlerts: Set<ThresholdAlert> = []
     /// Extra delay after local midnight before forcing a day-boundary refresh.
     private static let midnightRefreshDelay: TimeInterval = 1
 
@@ -112,13 +118,21 @@ final class AppModel: ObservableObject {
         keychain: KeychainStoreing = KeychainStore(),
         api: LangfuseAPIClienting = LangfuseAPIClient(),
         launchAtLogin: LaunchAtLoginControlling = SMAppServiceLaunchAtLoginController(),
-        clock: AppClock = SystemClock()
+        clock: AppClock = SystemClock(),
+        notifier: ThresholdNotifying = {
+            #if os(macOS) && canImport(UserNotifications)
+            UserNotificationsThresholdNotifier()
+            #else
+            NoOpThresholdNotifier()
+            #endif
+        }()
     ) {
         self.settings = settings
         self.keychain = keychain
         self.api = api
         self.launchAtLogin = launchAtLogin
         self.clock = clock
+        self.notifier = notifier
 
         let config = settings.loadConnection()
         self.connection = config
@@ -129,6 +143,7 @@ final class AppModel: ObservableObject {
         self.dailyCostWarning = settings.dailyCostWarning
         self.p95LatencyWarningMs = settings.p95LatencyWarningMs
         self.errorRateWarning = settings.errorRateWarning
+        self.thresholdNotificationsEnabled = settings.thresholdNotificationsEnabled
         syncDraftFromConnection()
         syncWarningDraftsFromSettings()
         loadSecretIntoDraft()
@@ -558,6 +573,8 @@ final class AppModel: ObservableObject {
                     self.metricsRateLimitedUntil = nil
                     self.status = .ok
                     self.lastErrorMessage = nil
+                    // Edge-triggered local notifications for threshold breaches (session-scoped).
+                    self.processThresholdNotifications(generation: generation)
                 }
 
                 // Best-effort companion: latest activity on the same totals cadence.
@@ -726,6 +743,133 @@ final class AppModel: ObservableObject {
     func applyCurrencyDisplayStyle(_ style: CurrencyDisplayStyle) {
         currencyDisplayStyle = style
         settings.currencyDisplayStyle = style
+    }
+
+    /// Settings toggle: persist preference; request authorization lazily when enabling.
+    func applyThresholdNotificationsEnabled(_ enabled: Bool) {
+        thresholdNotificationsEnabled = enabled
+        settings.thresholdNotificationsEnabled = enabled
+        if enabled {
+            // Authorization prompt when user turns notifications on (or re-enables).
+            Task { [weak self] in
+                guard let self else { return }
+                _ = await self.notifier.requestAuthorizationIfNeeded()
+                // Evaluate current snapshot so an already-breached metric notifies once.
+                await MainActor.run {
+                    self.processThresholdNotifications(generation: self.refreshGeneration)
+                }
+            }
+        } else {
+            // Reset session edge state so re-enabling can fire again for current breaches.
+            let toClear = Array(activeThresholdAlerts)
+            activeThresholdAlerts = []
+            if !toClear.isEmpty {
+                Task { [weak self] in
+                    await self?.notifier.clearAlerts(toClear)
+                }
+            }
+        }
+    }
+
+    // MARK: - Threshold notifications (edge-triggered)
+
+    /// Diff current warnings vs session-active set; fire / clear via injected notifier.
+    /// In-app badges always use `thresholdWarnings` independently of this path.
+    private func processThresholdNotifications(generation: UInt64) {
+        guard thresholdNotificationsEnabled else { return }
+
+        let warnings = thresholdWarnings
+        let result = ThresholdAlertEvaluator.transitions(
+            previous: activeThresholdAlerts,
+            warnings: warnings
+        )
+        activeThresholdAlerts = result.active
+
+        guard !result.fire.isEmpty || !result.clear.isEmpty else { return }
+
+        // Capture sanitized content on MainActor before hopping into async delivery.
+        let firePayloads: [(ThresholdAlert, String, String)] = result.fire.map { alert in
+            let content = Self.notificationContent(
+                for: alert,
+                metrics: snapshot.metrics,
+                dailyCostWarning: dailyCostWarning,
+                p95LatencyWarningMs: p95LatencyWarningMs,
+                errorRateWarning: errorRateWarning,
+                currencyStyle: currencyDisplayStyle
+            )
+            return (alert, content.title, content.body)
+        }
+        let clearList = result.clear
+
+        Task { [weak self] in
+            guard let self else { return }
+            // Drop superseded work after a newer refresh / invalidate.
+            let stillCurrent = await MainActor.run { generation == self.refreshGeneration }
+            guard stillCurrent else { return }
+
+            if !firePayloads.isEmpty {
+                let granted = await self.notifier.requestAuthorizationIfNeeded()
+                guard granted else {
+                    // Denied: silent no-op for posts; in-app badges remain via thresholdWarnings.
+                    // Still clear recovered notifications if any.
+                    if !clearList.isEmpty {
+                        await self.notifier.clearAlerts(clearList)
+                    }
+                    return
+                }
+                for (alert, title, body) in firePayloads {
+                    await self.notifier.postAlert(alert, title: title, body: body)
+                }
+            }
+            if !clearList.isEmpty {
+                await self.notifier.clearAlerts(clearList)
+            }
+        }
+    }
+
+    /// Pure content builder (unit-tested via AppModel refresh paths). No secrets.
+    static func notificationContent(
+        for alert: ThresholdAlert,
+        metrics: DailyMetrics,
+        dailyCostWarning: Double?,
+        p95LatencyWarningMs: Double?,
+        errorRateWarning: Double?,
+        currencyStyle: CurrencyDisplayStyle
+    ) -> (title: String, body: String) {
+        switch alert {
+        case .cost:
+            let current = Formatters.formatCost(metrics.totalCost, style: currencyStyle)
+            let threshold = Formatters.formatCost(dailyCostWarning, style: currencyStyle)
+            return (
+                "Daily cost above threshold",
+                "Today’s cost \(current) exceeds \(threshold)."
+            )
+        case .p95Latency:
+            let currentMs = Self.formatWholeMs(metrics.p95LatencyMs)
+            let thresholdMs = Self.formatWholeMs(p95LatencyWarningMs)
+            return (
+                "P95 latency above threshold",
+                "P95 latency \(currentMs) ms exceeds \(thresholdMs) ms."
+            )
+        case .errorRate:
+            let currentPct = Self.formatPercentPoints(metrics.errorRate)
+            let thresholdPct = Self.formatPercentPoints(errorRateWarning)
+            return (
+                "Error rate above threshold",
+                "Error rate \(currentPct)% exceeds \(thresholdPct)%."
+            )
+        }
+    }
+
+    private static func formatWholeMs(_ value: Double?) -> String {
+        guard let value, value.isFinite else { return "—" }
+        return String(format: "%.0f", value.rounded())
+    }
+
+    /// Fraction `0...1` → percent points string without a trailing `%` (caller adds unit).
+    private static func formatPercentPoints(_ fraction: Double?) -> String {
+        guard let fraction, fraction.isFinite else { return "—" }
+        return String(format: "%.1f", fraction * 100)
     }
 
     // MARK: - Actions

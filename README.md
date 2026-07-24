@@ -47,6 +47,15 @@ Run the app from Xcode (⌘R). It appears in the menu bar (no Dock icon by defau
 
 Optional **warning thresholds** (Settings → Warnings): daily cost (USD), P95 latency (ms), error rate (%). Empty field = off. Thresholds are stored in UserDefaults (`errorRateWarning` as a fraction `0…1`). Breaches show a non-color-only badge (SF Symbol triangle + “Above threshold” / per-metric label) in the popover and a subtle triangle on the menu bar. Accessibility labels include warning state, plus offline / rate-limited / stale when applicable.
 
+### Threshold notifications
+
+When a warning threshold is **first crossed** (edge-triggered), the app can post a **local** macOS notification via `UNUserNotificationCenter` (alert + sound). No push server, no APS entitlement, and notification bodies never include API keys or secrets.
+
+- **Settings → Warnings → “Send notifications for warnings”** — default **on**. Turn off to keep in-app badges only.
+- **Authorization** — requested lazily on the first breach (or when the toggle is turned on). If the user denies permission, posts are skipped silently; popover / menu-bar warning badges still work.
+- **Dedupe** — within a session, each alert kind fires at most once per breach episode (no spam while still over threshold). Recovery clears the delivered/pending notification for that kind. Session-scoped: a still-breached metric may notify once again after relaunch.
+- Identifiers: `langfuse.threshold.cost` / `.p95Latency` / `.errorRate`.
+
 **Currency display** (Settings → Display): symbol (`$1.42`) or code (`USD 1.42`). Amounts are always USD from the API — presentation only, no conversion.
 
 Daily totals/breakdown use Metrics API v2 query variations against the metrics endpoint. **Last activity** uses Observations API v2 **core fields only** (`GET {host}/api/public/v2/observations?fields=core&limit=1&fromStartTime=…&toStartTime=…`, 7-day window) — never `io`, `metadata`, `prompt`, or other non-core field packs. Activity is best-effort on the same cadence as totals; failure does not wipe metrics.
@@ -125,8 +134,8 @@ Point the host URL at your instance base URL. The app appends `/api/public/v2/me
 | Layer | Role |
 |--------|------|
 | Models | Connection config, `DailyMetrics` / `UsageSnapshot`, menu bar metric, currency display style, errors (incl. offline) |
-| Services | Keychain, URL normalize, date range (`nextLocalMidnight`), query builders, response decode, `DailyMetricsAssembler`, `RefreshPlanner`, `ThresholdEvaluator`, API client, formatters, settings, `LaunchAtLoginController` (`SMAppService`), `ActivationPolicyController` (Dock while Settings open) |
-| State | `AppModel` — refresh lifecycle, rate-limit pause, offline/stale snapshot, wake + midnight refresh, threshold warnings, launch-at-login reconcile, test connection, display helpers |
+| Services | Keychain, URL normalize, date range (`nextLocalMidnight`), query builders, response decode, `DailyMetricsAssembler`, `RefreshPlanner`, `ThresholdEvaluator`, `ThresholdAlertEvaluator` + `ThresholdNotifier` (local notifications), API client, formatters, settings, `LaunchAtLoginController` (`SMAppService`), `ActivationPolicyController` (Dock while Settings open) |
+| State | `AppModel` — refresh lifecycle, rate-limit pause, offline/stale snapshot, wake + midnight refresh, threshold warnings + edge-triggered notifications, launch-at-login reconcile, test connection, display helpers |
 | Views | Menu bar label, popover dashboard, settings, onboarding |
 
 Totals refresh uses one Metrics API query (required; cost-only fallback on HTTP 400 marks the snapshot as compatibility-degraded). Latest activity is a best-effort Observations API v2 call (`fields=core&limit=1` + 7-day start-time window) on the same cadence; it never requests or decodes input/output. Breakdown is a separate scheduled unit (4h) that still needs two one-dimension queries (models + levels) with shorter timeouts; secondary 429s pause metrics. Optional non-429 secondary failures leave Top models and/or Errors unchanged from the last good breakdown rather than failing the whole refresh.
@@ -148,7 +157,7 @@ Manual QA before shipping a build (Cloud + self-hosted where you have access):
 
 1. **Test Connection** — Cloud (EU and/or US) and at least one self-hosted base URL; expect success / clear auth errors.
 2. **Metrics populate** — After save, popover shows today’s cost, tokens, observations, latency; top models / errors when breakdown succeeds; last activity when Observations v2 is available.
-3. **Thresholds** — Set low cost / P95 / error-rate warnings; confirm popover “Above threshold”, menu bar triangle, and accessibility wording.
+3. **Thresholds** — Set low cost / P95 / error-rate warnings; confirm popover “Above threshold”, menu bar triangle, and accessibility wording. With notifications enabled, confirm a single local notification on first breach and that recovery clears it; deny permission once and confirm badges still work without a crash.
 4. **Launch at login** — Toggle on; approve under **System Settings → General → Login Items** if prompted; relaunch session or reboot smoke; toggle off cleans registration.
 5. **Settings Dock icon** — Opening Settings shows Dock icon; closing Settings returns to menu-bar-only (no lingering Dock icon).
 6. **Offline** — Enable airplane mode (or unplug network); refresh shows **Offline** (`wifi.slash`), keeps last data as stale; restore network and refresh recovers to Connected.

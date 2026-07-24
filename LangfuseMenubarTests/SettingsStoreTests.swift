@@ -74,4 +74,18 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertNotNil(store.dailyCostWarning)
         XCTAssertEqual(store.dailyCostWarning!, 0, accuracy: 0.0001)
     }
+
+    func testThresholdNotificationsEnabledDefaultOnAndPersistence() {
+        let store = SettingsStore(defaults: defaults)
+        XCTAssertTrue(store.thresholdNotificationsEnabled)
+
+        store.thresholdNotificationsEnabled = false
+        XCTAssertFalse(store.thresholdNotificationsEnabled)
+
+        let reloaded = SettingsStore(defaults: defaults)
+        XCTAssertFalse(reloaded.thresholdNotificationsEnabled)
+
+        store.thresholdNotificationsEnabled = true
+        XCTAssertTrue(store.thresholdNotificationsEnabled)
+    }
 }
