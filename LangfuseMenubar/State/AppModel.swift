@@ -828,7 +828,7 @@ final class AppModel: ObservableObject {
     }
 
     /// Pure content builder (unit-tested via AppModel refresh paths). No secrets.
-    static func notificationContent(
+    nonisolated static func notificationContent(
         for alert: ThresholdAlert,
         metrics: DailyMetrics,
         dailyCostWarning: Double?,
@@ -861,13 +861,13 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private static func formatWholeMs(_ value: Double?) -> String {
+    private nonisolated static func formatWholeMs(_ value: Double?) -> String {
         guard let value, value.isFinite else { return "—" }
         return String(format: "%.0f", value.rounded())
     }
 
     /// Fraction `0...1` → percent points string without a trailing `%` (caller adds unit).
-    private static func formatPercentPoints(_ fraction: Double?) -> String {
+    private nonisolated static func formatPercentPoints(_ fraction: Double?) -> String {
         guard let fraction, fraction.isFinite else { return "—" }
         return String(format: "%.1f", fraction * 100)
     }

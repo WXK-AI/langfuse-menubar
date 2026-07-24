@@ -366,23 +366,22 @@ final class MockThresholdNotifier: ThresholdNotifying, @unchecked Sendable {
     var clearedCount: Int { clearedBatches.count }
 
     func requestAuthorizationIfNeeded() async -> Bool {
-        lock.lock()
-        _authorizationRequestCount += 1
-        let granted = authorizationGranted
-        lock.unlock()
-        return granted
+        lock.withLock {
+            _authorizationRequestCount += 1
+            return authorizationGranted
+        }
     }
 
     func postAlert(_ alert: ThresholdAlert, title: String, body: String) async {
-        lock.lock()
-        _posted.append(PostedAlert(alert: alert, title: title, body: body))
-        lock.unlock()
+        lock.withLock {
+            _posted.append(PostedAlert(alert: alert, title: title, body: body))
+        }
     }
 
     func clearAlerts(_ alerts: [ThresholdAlert]) async {
-        lock.lock()
-        _clearedBatches.append(alerts.sorted())
-        lock.unlock()
+        lock.withLock {
+            _clearedBatches.append(alerts.sorted())
+        }
     }
 }
 
