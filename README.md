@@ -2,6 +2,8 @@
 
 Native macOS menu-bar app for at-a-glance Langfuse usage (today’s cost, tokens, observations, latency, errors, top models). Read-only monitoring client.
 
+[![CI](https://github.com/WXK-AI/langfuse-menubar/actions/workflows/ci.yml/badge.svg)](https://github.com/WXK-AI/langfuse-menubar/actions/workflows/ci.yml)
+
 **Requirements:** macOS 14+, Xcode 15+, [XcodeGen](https://github.com/yonaskolb/XcodeGen)
 
 ## Build & run
@@ -26,6 +28,31 @@ xcodebuild -scheme LangfuseMenubar -configuration Release build
 ```
 
 Run the app from Xcode (⌘R). It appears in the menu bar (no Dock icon by default — `LSUIElement`). A Dock icon appears only while **Settings** is open (activation policy switches to `.regular`), then hides again when Settings closes (`.accessory`).
+
+## Download a private test build
+
+The GitHub **Release** workflow can create a downloadable ad-hoc-signed test
+build without Apple credentials:
+
+1. Open **Actions → Release → Run workflow**.
+2. Enter a numeric version such as `0.1.0`.
+3. Leave **Create a GitHub Release** off for an artifact-only test run.
+4. Download `LangfuseMenubar-<version>-adhoc` from the completed run.
+5. Unzip the artifact and open `LangfuseMenubar.app` on macOS 14 or newer.
+
+Because this artifact is ad-hoc signed rather than notarized, macOS may require
+**Control-click → Open** the first time. Launch at login is only reliable in the
+Developer ID–signed build.
+
+For local packaging, run:
+
+```bash
+VERSION=0.1.0 BUILD_NUMBER=1 scripts/package-release.sh
+```
+
+The ZIP and SHA-256 checksum are written under `build/release`. See
+[docs/RELEASING.md](docs/RELEASING.md) for CI, Developer ID signing,
+notarization, tagging, and GitHub Release instructions.
 
 ## What’s shown
 
@@ -165,6 +192,11 @@ Manual QA before shipping a build (Cloud + self-hosted where you have access):
 8. **Midnight / wake smoke** — Optional overnight: after local midnight, “today” window rolls (cost/tokens reset or match new day). After sleep/wake, a refresh runs when not rate-limited (check last refresh time).
 9. **Quit cleanup** — Quit from popover; no orphaned refresh after terminate.
 10. **Release build** — `xcodebuild -scheme LangfuseMenubar -configuration Release build` on a Mac; sign/notarize separately with your identity.
+
+The automated CI and release workflows cover project generation, unit tests,
+universal Release builds, downloadable test artifacts, optional Developer ID
+signing and notarization, checksums, and tag-based GitHub Releases. Manual UI,
+notification-permission, and live-service checks remain required.
 
 ## License
 
