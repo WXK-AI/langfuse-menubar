@@ -31,9 +31,31 @@ enum MetricsQueryBuilder {
         let filters: [String]
         let fromTimestamp: String
         let toTimestamp: String
-        let timeDimension: TimeDimension? = nil
+        let timeDimension: TimeDimension?
         let orderBy: [OrderBy]
         let config: Config
+
+        init(
+            view: String,
+            metrics: [MetricSpec],
+            dimensions: [Dimension],
+            filters: [String],
+            fromTimestamp: String,
+            toTimestamp: String,
+            timeDimension: TimeDimension? = nil,
+            orderBy: [OrderBy],
+            config: Config
+        ) {
+            self.view = view
+            self.metrics = metrics
+            self.dimensions = dimensions
+            self.filters = filters
+            self.fromTimestamp = fromTimestamp
+            self.toTimestamp = toTimestamp
+            self.timeDimension = timeDimension
+            self.orderBy = orderBy
+            self.config = config
+        }
 
         private enum CodingKeys: String, CodingKey {
             case view, metrics, dimensions, filters, fromTimestamp, toTimestamp

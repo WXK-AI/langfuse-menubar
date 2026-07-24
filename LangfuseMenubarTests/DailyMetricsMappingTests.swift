@@ -25,7 +25,10 @@ final class DailyMetricsMappingTests: XCTestCase {
 
         XCTAssertEqual(metrics.sparkline.count, 7)
         XCTAssertEqual(metrics.sparkline.map { $0.cost }, [2.5, 0, 4, 0, 0, 0, 0])
-        XCTAssertEqual(metrics.sparkline.first?.day, utcCalendar.startOfDay(for: Date(timeIntervalSince1970: 1_735_344_000)))
+        XCTAssertEqual(
+            metrics.sparkline.first?.day,
+            utcCalendar.date(byAdding: .day, value: -6, to: utcCalendar.startOfDay(for: now))
+        )
         XCTAssertEqual(metrics.sparkline.last?.day, utcCalendar.startOfDay(for: now))
         XCTAssertEqual(metrics.sparklineRefreshedAt, now)
         XCTAssertEqual(metrics.sparklineQuerySucceeded, true)

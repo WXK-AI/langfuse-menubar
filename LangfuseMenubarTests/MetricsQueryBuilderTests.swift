@@ -127,7 +127,7 @@ final class MetricsQueryBuilderTests: XCTestCase {
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
         let timeDimension = try XCTUnwrap(object["timeDimension"] as? [String: Any])
         XCTAssertEqual(timeDimension["granularity"] as? String, "day")
-        let orderBy = try XCTUnwrap(object["orderBy"] as? [[String: Any])
+        let orderBy = try XCTUnwrap(object["orderBy"] as? [[String: Any]])
         XCTAssertEqual(orderBy.first?["field"] as? String, "time_dimension")
         XCTAssertEqual(orderBy.first?["direction"] as? String, "asc")
     }
