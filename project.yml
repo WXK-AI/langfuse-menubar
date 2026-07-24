@@ -1,6 +1,8 @@
 name: LangfuseMenubar
 options:
   bundleIdPrefix: com.local
+  xcodeVersion: "15.4"
+  projectFormat: xcode15_3
   deploymentTarget:
     macOS: "14.0"
   createIntermediateGroups: true
