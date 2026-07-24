@@ -3,7 +3,7 @@ import AppKit
 
 @main
 struct LangfuseMenubarApp: App {
-    @StateObject private var model = AppModel()
+    @StateObject private var model = AppModel(startsAutomatically: true)
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
@@ -11,8 +11,15 @@ struct LangfuseMenubarApp: App {
             PopoverView()
                 .environmentObject(model)
         } label: {
-            MenuBarLabelView()
-                .environmentObject(model)
+            if model.menuBarMetric == .icon {
+                Image("MenuBarIcon")
+                    .renderingMode(.template)
+                    .accessibilityLabel("Langfuse")
+            } else {
+                Text(nativeMenuBarTitle)
+                    .monospacedDigit()
+                    .accessibilityLabel("Langfuse, \(nativeMenuBarTitle)")
+            }
         }
         .menuBarExtraStyle(.window)
 
@@ -21,6 +28,10 @@ struct LangfuseMenubarApp: App {
                 .environmentObject(model)
                 .environmentObject(appDelegate.activationPolicyController)
         }
+    }
+
+    private var nativeMenuBarTitle: String {
+        return model.menuBarTitle + (model.hasAnyThresholdWarning ? " !" : "")
     }
 }
 

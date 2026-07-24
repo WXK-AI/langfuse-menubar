@@ -122,6 +122,7 @@ final class AppModel: ObservableObject {
         api: LangfuseAPIClienting = LangfuseAPIClient(),
         launchAtLogin: LaunchAtLoginControlling = SMAppServiceLaunchAtLoginController(),
         clock: AppClock = SystemClock(),
+        startsAutomatically: Bool = false,
         notifier: ThresholdNotifying = {
             #if os(macOS) && canImport(UserNotifications)
             UserNotificationsThresholdNotifier()
@@ -151,6 +152,9 @@ final class AppModel: ObservableObject {
         syncWarningDraftsFromSettings()
         loadSecretIntoDraft()
         reconcileLaunchAtLoginOnLaunch()
+        if startsAutomatically {
+            onAppear()
+        }
     }
 
     // MARK: - Lifecycle
