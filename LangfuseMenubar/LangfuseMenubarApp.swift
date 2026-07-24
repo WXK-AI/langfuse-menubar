@@ -11,8 +11,14 @@ struct LangfuseMenubarApp: App {
             PopoverView()
                 .environmentObject(model)
         } label: {
-            MenuBarLabelView()
-                .environmentObject(model)
+            if model.menuBarMetric == .icon {
+                Image(systemName: "waveform.path.ecg")
+                    .accessibilityLabel("Langfuse")
+            } else {
+                Text(nativeMenuBarTitle)
+                    .monospacedDigit()
+                    .accessibilityLabel("Langfuse, \(nativeMenuBarTitle)")
+            }
         }
         .menuBarExtraStyle(.window)
 
@@ -21,6 +27,14 @@ struct LangfuseMenubarApp: App {
                 .environmentObject(model)
                 .environmentObject(appDelegate.activationPolicyController)
         }
+    }
+
+    private var nativeMenuBarTitle: String {
+        var title = model.menuBarMetric == .icon ? "" : model.menuBarTitle
+        if model.hasAnyThresholdWarning {
+            title += title.isEmpty ? "!" : " !"
+        }
+        return title
     }
 }
 
