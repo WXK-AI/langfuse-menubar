@@ -5,7 +5,8 @@ struct MenuBarLabelView: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: "chart.bar.doc.horizontal")
+            Image("MenuBarIcon")
+                .renderingMode(.template)
                 .imageScale(.medium)
                 .accessibilityHidden(true)
             if model.menuBarMetric != .icon {
