@@ -50,6 +50,12 @@ struct PopoverView: View {
                     .font(.caption)
                     .foregroundStyle(.orange)
             }
+            if let caption = model.compatibilityDegradedCaption {
+                Text(caption)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if case .error(let message) = model.status, !model.isStale || model.snapshot.refreshedAt == .distantPast {
                 Text(message)
                     .font(.caption)

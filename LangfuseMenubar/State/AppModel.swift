@@ -8,7 +8,7 @@ enum ConnectionStatus: Equatable, Sendable {
     case error(String)
     /// No usable network path (airplane mode, link down, offline DNS).
     case offline
-    /// Automatic refresh paused until `until` due to HTTP 429.
+    /// Automatic metrics refresh paused until `until` due to HTTP 429.
     case rateLimited(until: Date)
 
     var label: String {
@@ -43,8 +43,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var isStale: Bool = false
     @Published private(set) var status: ConnectionStatus = .idle
     @Published private(set) var lastErrorMessage: String?
-    /// When automatic refreshes may resume after a 429. Nil = not paused.
-    @Published private(set) var rateLimitedUntil: Date?
+    /// Metrics-path (totals + breakdown) automatic pause after HTTP 429.
+    @Published private(set) var metricsRateLimitedUntil: Date?
+    /// Observations-path (latest activity) automatic pause after HTTP 429.
+    @Published private(set) var observationsRateLimitedUntil: Date?
     @Published var hasCompletedOnboarding: Bool
     @Published var menuBarMetric: MenuBarMetric
     @Published var refreshInterval: RefreshInterval
@@ -91,6 +93,18 @@ final class AppModel: ObservableObject {
     /// Extra delay after local midnight before forcing a day-boundary refresh.
     private static let midnightRefreshDelay: TimeInterval = 1
 
+    /// UI/compat alias: whichever path is currently paused (prefer metrics if both).
+    var rateLimitedUntil: Date? {
+        let now = Date()
+        if let until = metricsRateLimitedUntil, until > now {
+            return until
+        }
+        if let until = observationsRateLimitedUntil, until > now {
+            return until
+        }
+        return metricsRateLimitedUntil ?? observationsRateLimitedUntil
+    }
+
     init(
         settings: SettingsStore = SettingsStore(),
         keychain: KeychainStoreing = KeychainStore(),
@@ -129,13 +143,13 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Refresh after system wake when credentials exist and auto-refresh is not paused.
+    /// Refresh after system wake when credentials exist and metrics auto-refresh is not paused.
     func handleSystemWake() {
         guard hasStoredCredentials else { return }
         let now = Date()
         guard RefreshPlanner.shouldRunAutomaticRefresh(
             now: now,
-            rateLimitedUntil: rateLimitedUntil
+            rateLimitedUntil: metricsRateLimitedUntil
         ) else {
             return
         }
@@ -182,7 +196,7 @@ final class AppModel: ObservableObject {
                     let fireNow = Date()
                     guard RefreshPlanner.shouldRunAutomaticRefresh(
                         now: fireNow,
-                        rateLimitedUntil: self.rateLimitedUntil
+                        rateLimitedUntil: self.metricsRateLimitedUntil
                     ) else {
                         return
                     }
@@ -394,6 +408,12 @@ final class AppModel: ObservableObject {
         config.hostString = host
         config.publicKey = publicKey
 
+        // Keychain first: if either write fails, UserDefaults / in-memory connection stay unchanged.
+        let secretAccount = KeychainAccount.secretKey(connectionId: config.id)
+        let publicAccount = KeychainAccount.publicKey(connectionId: config.id)
+        try keychain.setSecret(Data(secret.utf8), account: secretAccount)
+        try keychain.setSecret(Data(publicKey.utf8), account: publicAccount)
+
         settings.saveConnection(config)
         settings.menuBarMetric = menuBarMetric
         settings.refreshInterval = refreshInterval
@@ -405,11 +425,6 @@ final class AppModel: ObservableObject {
         dailyCostWarning = costWarning
         p95LatencyWarningMs = p95Warning
         errorRateWarning = errorFraction
-
-        let secretAccount = KeychainAccount.secretKey(connectionId: config.id)
-        let publicAccount = KeychainAccount.publicKey(connectionId: config.id)
-        try keychain.setSecret(Data(secret.utf8), account: secretAccount)
-        try keychain.setSecret(Data(publicKey.utf8), account: publicAccount)
 
         settings.hasCompletedOnboarding = true
         hasCompletedOnboarding = true
@@ -468,7 +483,7 @@ final class AppModel: ObservableObject {
     }
 
     /// - Parameter forceBreakdown: When true (manual / save / launch), always include breakdown.
-    ///   Timer path passes false so breakdown is at most hourly.
+    ///   Timer path passes false so breakdown is at most every 4 hours.
     func refresh(forceBreakdown: Bool) {
         // Always cancel previous work and bump generation first so stale results cannot apply,
         // even if this call bails out on missing credentials.
@@ -516,7 +531,7 @@ final class AppModel: ObservableObject {
                     )
                     self.snapshot = next
                     self.isStale = false
-                    self.rateLimitedUntil = nil
+                    self.metricsRateLimitedUntil = nil
                     self.status = .ok
                     self.lastErrorMessage = nil
                 }
@@ -539,7 +554,7 @@ final class AppModel: ObservableObject {
                     }
                     if case .rateLimited(let retryAfter) = mapped {
                         let until = retryAfter ?? Date().addingTimeInterval(RetryAfterParser.defaultPause)
-                        self.rateLimitedUntil = until
+                        self.metricsRateLimitedUntil = until
                         // Keep last successful snapshot; mark stale if we had data.
                         if self.snapshot.refreshedAt != .distantPast {
                             self.isStale = true
@@ -567,13 +582,22 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Fetch latest observation activity; never clears metrics. On 429, pause auto-refresh.
+    /// Fetch latest observation activity; never clears metrics. On 429, pause activity path only.
     private func applyLatestActivityBestEffort(
         host: String,
         publicKey: String,
         secretKey: String,
         generation: UInt64
     ) async {
+        // Skip activity while the observations bucket is paused.
+        let skip: Bool = await MainActor.run {
+            !RefreshPlanner.shouldRunAutomaticRefresh(
+                now: Date(),
+                rateLimitedUntil: self.observationsRateLimitedUntil
+            )
+        }
+        if skip { return }
+
         do {
             let activityAt = try await api.fetchLatestActivity(
                 host: host,
@@ -582,11 +606,12 @@ final class AppModel: ObservableObject {
             )
             await MainActor.run {
                 guard generation == self.refreshGeneration else { return }
-                guard let activityAt else { return }
                 var next = self.snapshot
+                // Successful fetch: stamp refresh time even when the window is empty (nil activity).
                 next.lastActivityAt = activityAt
                 next.lastActivityRefreshedAt = Date()
                 self.snapshot = next
+                self.observationsRateLimitedUntil = nil
             }
         } catch {
             let mapped = AppError.map(error)
@@ -597,23 +622,20 @@ final class AppModel: ObservableObject {
                 }
                 if case .rateLimited(let retryAfter) = mapped {
                     let until = retryAfter ?? Date().addingTimeInterval(RetryAfterParser.defaultPause)
-                    self.rateLimitedUntil = until
-                    // Metrics already applied; keep them and pause further automatic refreshes.
-                    if self.snapshot.refreshedAt != .distantPast {
-                        self.isStale = true
-                    }
-                    self.status = .rateLimited(until: until)
-                    self.lastErrorMessage = ConnectionStatus.rateLimited(until: until).label
+                    self.observationsRateLimitedUntil = until
+                    // Metrics already applied; do NOT mark totals stale or flip status off .ok.
+                    // Soft caption via rateLimitCaption / activityRateLimitCaption.
                     return
                 }
                 // Soft-fail: keep previous lastActivityAt; leave status .ok from metrics.
+                // Never flip isStale from activity errors.
             }
         }
     }
 
     private func finishRefreshCancelled() {
         if case .loading = status {
-            if let until = rateLimitedUntil, Date() < until {
+            if let until = metricsRateLimitedUntil, Date() < until {
                 status = .rateLimited(until: until)
             } else if snapshot.refreshedAt == .distantPast {
                 status = .idle
@@ -640,11 +662,11 @@ final class AppModel: ObservableObject {
                 guard !Task.isCancelled else { break }
                 await MainActor.run {
                     guard let self else { return }
-                    // Auto path: pause while rate-limited; totals always when due; breakdown hourly.
+                    // Auto path: pause metrics while metrics-rate-limited; breakdown every 4h.
                     let now = Date()
                     guard RefreshPlanner.shouldRunAutomaticRefresh(
                         now: now,
-                        rateLimitedUntil: self.rateLimitedUntil
+                        rateLimitedUntil: self.metricsRateLimitedUntil
                     ) else {
                         return
                     }
@@ -700,13 +722,30 @@ final class AppModel: ObservableObject {
 
     var isRateLimited: Bool {
         if case .rateLimited = status { return true }
-        if let until = rateLimitedUntil, Date() < until { return true }
+        if let until = metricsRateLimitedUntil, Date() < until { return true }
         return false
     }
 
+    var isActivityRateLimited: Bool {
+        if let until = observationsRateLimitedUntil, Date() < until { return true }
+        return false
+    }
+
+    /// Caption for metrics 429, or activity-only 429 when metrics are healthy.
     var rateLimitCaption: String? {
-        guard isRateLimited else { return nil }
-        return "Rate limited — retrying later"
+        if isRateLimited {
+            return "Rate limited — retrying later"
+        }
+        if isActivityRateLimited {
+            return "Activity paused (rate limited)"
+        }
+        return nil
+    }
+
+    /// Caption when totals came from the cost-only compatibility fallback.
+    var compatibilityDegradedCaption: String? {
+        guard snapshot.compatibilityDegraded else { return nil }
+        return "Limited metrics — server doesn't support the full v2 query (cost only)"
     }
 
     /// Active threshold breaches for the current snapshot (pure eval of stored thresholds).
@@ -814,12 +853,16 @@ final class AppModel: ObservableObject {
     }
 
     /// Latest Langfuse observation activity (separate from local refresh time).
+    /// Distinguishes never-fetched ("—") from a successful empty window ("No recent activity").
     var lastActivityDisplay: String {
-        guard let activity = snapshot.lastActivityAt else {
-            return "—"
+        if let activity = snapshot.lastActivityAt {
+            let absolute = Formatters.formatAbsoluteTime(activity)
+            let relative = Formatters.formatRelativeRefresh(activity)
+            return "\(absolute) (\(relative))"
         }
-        let absolute = Formatters.formatAbsoluteTime(activity)
-        let relative = Formatters.formatRelativeRefresh(activity)
-        return "\(absolute) (\(relative))"
+        if snapshot.lastActivityRefreshedAt != nil {
+            return "No recent activity"
+        }
+        return "—"
     }
 }

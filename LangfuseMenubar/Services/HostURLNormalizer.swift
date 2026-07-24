@@ -1,7 +1,7 @@
 import Foundation
 
 enum HostURLNormalizer {
-    /// Trim, ensure https scheme when missing, strip trailing slashes, reject non-http(s).
+    /// Trim, ensure https scheme when missing, strip trailing slashes, harden scheme/host/path.
     static func normalize(_ raw: String) throws -> URL {
         var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -22,18 +22,48 @@ enum HostURLNormalizer {
         }
         components.scheme = scheme
 
-        // Drop path trailing slashes / empty path noise; keep host only as base.
+        // Reject embedded credentials, query, and fragment.
+        if components.user != nil || components.password != nil {
+            throw AppError.invalidHost("URL must not contain user credentials.")
+        }
+        if let query = components.query, !query.isEmpty {
+            throw AppError.invalidHost("URL must not contain a query string.")
+        }
+        if let fragment = components.fragment, !fragment.isEmpty {
+            throw AppError.invalidHost("URL must not contain a fragment.")
+        }
+        // Clear any empty residual query/fragment markers.
+        components.query = nil
+        components.fragment = nil
+        components.user = nil
+        components.password = nil
+
+        // Path: trim trailing slashes; reject ".." segments.
         if let path = components.path.nilIfEmpty {
             var cleaned = path
             while cleaned.hasSuffix("/") {
                 cleaned.removeLast()
+            }
+            let segments = cleaned.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+            if segments.contains("..") {
+                throw AppError.invalidHost("Path must not contain '..' segments.")
             }
             components.path = cleaned
         } else {
             components.path = ""
         }
 
-        // Remove trailing slash from string form edge cases
+        guard let hostName = components.host?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !hostName.isEmpty else {
+            throw AppError.invalidHost("Missing host name.")
+        }
+
+        // Require https unless loopback (dev self-host).
+        let loopback = isLoopbackHost(hostName)
+        if scheme == "http" && !loopback {
+            throw AppError.invalidHost("HTTPS is required except for localhost / loopback.")
+        }
+
         guard var url = components.url else {
             throw AppError.invalidHost("Could not build URL.")
         }
@@ -54,26 +84,59 @@ enum HostURLNormalizer {
         return url
     }
 
-    /// `{host}/api/public/v2/metrics` with safe path join.
+    /// `{host}/api/public/v2/metrics` with safe path join (preserves base path).
     static func metricsURL(host: URL) -> URL {
         safeAppend(host: host, pathComponents: ["api", "public", "v2", "metrics"])
     }
 
-    /// `{host}/api/public/v2/observations` with safe path join.
+    /// `{host}/api/public/v2/observations` with safe path join (preserves base path).
     static func observationsURL(host: URL) -> URL {
         safeAppend(host: host, pathComponents: ["api", "public", "v2", "observations"])
     }
 
+    /// Append path components via `URLComponents` (not string concatenation).
     static func safeAppend(host: URL, pathComponents: [String]) -> URL {
-        var base = host.absoluteString
-        while base.hasSuffix("/") {
-            base.removeLast()
+        guard var components = URLComponents(url: host, resolvingAgainstBaseURL: false) else {
+            return host.appending(pathComponents: pathComponents)
         }
-        let suffix = pathComponents
-            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "/")) }
-            .filter { !$0.isEmpty }
-            .joined(separator: "/")
-        return URL(string: "\(base)/\(suffix)") ?? host.appendingPathComponent(suffix)
+        var path = components.path
+        while path.hasSuffix("/") {
+            path.removeLast()
+        }
+        for raw in pathComponents {
+            let part = raw.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            guard !part.isEmpty else { continue }
+            if part == ".." {
+                // Defensive: never allow traversal via append.
+                continue
+            }
+            path += "/" + part
+        }
+        components.path = path
+        components.query = nil
+        components.fragment = nil
+        if let url = components.url {
+            return url
+        }
+        return host.appending(pathComponents: pathComponents)
+    }
+
+    private static func isLoopbackHost(_ host: String) -> Bool {
+        let h = host.lowercased()
+        if h == "localhost" || h == "127.0.0.1" || h == "::1" || h == "[::1]" {
+            return true
+        }
+        return false
+    }
+}
+
+private extension URL {
+    func appending(pathComponents: [String]) -> URL {
+        pathComponents.reduce(self) { partial, component in
+            let cleaned = component.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            guard !cleaned.isEmpty else { return partial }
+            return partial.appendingPathComponent(cleaned)
+        }
     }
 }
 
