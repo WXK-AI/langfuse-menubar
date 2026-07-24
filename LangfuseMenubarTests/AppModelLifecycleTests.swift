@@ -157,7 +157,7 @@ final class AppModelLifecycleTests: XCTestCase {
 
     // MARK: - 4. Partial breakdown retry
 
-    func testPartialBreakdownPreservesFailedSectionAndRefetchesWhenDue() async {
+    func testPartialBreakdownPreservesFailedSectionAndRefetchesWhenDue() async throws {
         let model = makeConfiguredModel()
         let seedModelsAt = t0.addingTimeInterval(-3_600) // 1h ago
         let seedLevelsAt = seedModelsAt
@@ -179,7 +179,7 @@ final class AppModelLifecycleTests: XCTestCase {
         XCTAssertEqual(model.snapshot.levelsRefreshedAt, seedLevelsAt)
 
         // Partial: models fail, levels OK — models stamp stays old, levels advances.
-        let partialAt = t0
+        let partialAt = try XCTUnwrap(t0)
         clock.instant = partialAt
         api.enqueueMetrics(.success(Self.metrics(
             cost: 2,
@@ -346,10 +346,10 @@ final class AppModelLifecycleTests: XCTestCase {
         XCTAssertGreaterThan(fire, now)
     }
 
-    func testMidnightHandlerForcesBreakdownRefresh() async {
+    func testMidnightHandlerForcesBreakdownRefresh() async throws {
         let model = makeConfiguredModel()
         // Establish recent breakdown so force=false would skip it; midnight must force.
-        let recent = t0
+        let recent = try XCTUnwrap(t0)
         api.enqueueMetrics(.success(Self.metrics(cost: 1, now: recent, fullBreakdown: true)))
         api.enqueueActivity(.success(nil))
         model.refresh(forceBreakdown: true)
@@ -558,15 +558,14 @@ private final class ControllableAPIClient: LangfuseAPIClienting, @unchecked Send
         now: Date,
         options: MetricsFetchOptions
     ) async throws -> DailyMetrics {
-        let item: MetricsItem?
-        lock.lock()
-        metricsCalls.append((options, now))
-        if metricsQueue.isEmpty {
-            item = nil
-        } else {
-            item = metricsQueue.removeFirst()
+        let item: MetricsItem? = lock.withLock {
+            metricsCalls.append((options, now))
+            if metricsQueue.isEmpty {
+                return nil
+            } else {
+                return metricsQueue.removeFirst()
+            }
         }
-        lock.unlock()
 
         guard let item else {
             return DailyMetrics(
@@ -582,9 +581,9 @@ private final class ControllableAPIClient: LangfuseAPIClienting, @unchecked Send
             return try result.get()
         case .hang:
             return try await withCheckedThrowingContinuation { cont in
-                lock.lock()
-                hangContinuations.append(cont)
-                lock.unlock()
+                lock.withLock {
+                    hangContinuations.append(cont)
+                }
             }
         }
     }
@@ -594,15 +593,14 @@ private final class ControllableAPIClient: LangfuseAPIClienting, @unchecked Send
         publicKey: String,
         secretKey: String
     ) async throws -> Date? {
-        lock.lock()
-        activityCallCount += 1
-        let item: Result<Date?, Error>?
-        if activityQueue.isEmpty {
-            item = nil
-        } else {
-            item = activityQueue.removeFirst()
+        let item: Result<Date?, Error>? = lock.withLock {
+            activityCallCount += 1
+            if activityQueue.isEmpty {
+                return nil
+            } else {
+                return activityQueue.removeFirst()
+            }
         }
-        lock.unlock()
         guard let item else { return nil }
         return try item.get()
     }
