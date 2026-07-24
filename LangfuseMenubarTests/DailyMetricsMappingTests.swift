@@ -27,9 +27,6 @@ final class DailyMetricsMappingTests: XCTestCase {
         XCTAssertEqual(metrics.modelsQuerySucceeded, true)
         XCTAssertEqual(metrics.levelsQuerySucceeded, true)
         XCTAssertNotNil(metrics.breakdownRefreshedAt)
-        XCTAssertNotNil(metrics.modelsRefreshedAt)
-        XCTAssertNotNil(metrics.levelsRefreshedAt)
-        XCTAssertEqual(metrics.modelsRefreshedAt, metrics.levelsRefreshedAt)
     }
 
     func testNilLevelsLeavesErrorCountNil() throws {
@@ -180,8 +177,7 @@ final class DailyMetricsMappingTests: XCTestCase {
             errorCount: 7,
             topModels: [ModelCost(name: "kept", cost: 2)],
             totalsRefreshedAt: Date(timeIntervalSince1970: 10),
-            modelsRefreshedAt: Date(timeIntervalSince1970: 10),
-            levelsRefreshedAt: Date(timeIntervalSince1970: 10)
+            breakdownRefreshedAt: Date(timeIntervalSince1970: 10)
         )
         // Models failed, levels succeeded with 0 errors.
         let fetched = DailyMetrics(
@@ -189,8 +185,7 @@ final class DailyMetricsMappingTests: XCTestCase {
             errorCount: 0,
             topModels: [],
             totalsRefreshedAt: Date(timeIntervalSince1970: 300),
-            modelsRefreshedAt: nil,
-            levelsRefreshedAt: Date(timeIntervalSince1970: 300),
+            breakdownRefreshedAt: Date(timeIntervalSince1970: 300),
             modelsQuerySucceeded: false,
             levelsQuerySucceeded: true
         )
@@ -205,10 +200,7 @@ final class DailyMetricsMappingTests: XCTestCase {
         XCTAssertEqual(merged.totalCost!, 5, accuracy: 0.0001)
         XCTAssertEqual(merged.topModels.map(\.name), ["kept"])
         XCTAssertEqual(merged.errorCount!, 0, accuracy: 0.0001)
-        // Only levels stamp advances; models stays prior → combined min stays prior.
-        XCTAssertEqual(merged.modelsRefreshedAt, Date(timeIntervalSince1970: 10))
-        XCTAssertEqual(merged.levelsRefreshedAt, Date(timeIntervalSince1970: 300))
-        XCTAssertEqual(merged.breakdownRefreshedAt, Date(timeIntervalSince1970: 10))
+        XCTAssertEqual(merged.breakdownRefreshedAt, Date(timeIntervalSince1970: 300))
         XCTAssertNil(merged.modelsQuerySucceeded)
         XCTAssertNil(merged.levelsQuerySucceeded)
     }
@@ -273,103 +265,5 @@ final class DailyMetricsMappingTests: XCTestCase {
         XCTAssertEqual(merged.totalCost!, 9, accuracy: 0.0001)
         XCTAssertEqual(merged.lastActivityAt, activity)
         XCTAssertEqual(merged.lastActivityRefreshedAt, activityRefresh)
-    }
-
-    func testAssemblePerSectionTimestamps() throws {
-        let totals = try MetricsResponseDecoder.decode(
-            Data(#"{"data":[{"sum_totalCost":"1"}]}"#.utf8)
-        )
-        let models = try MetricsResponseDecoder.decode(
-            Data(#"{"data":[{"providedModelName":"m","sum_totalCost":"1"}]}"#.utf8)
-        )
-        let now = Date(timeIntervalSince1970: 500)
-
-        let both = DailyMetricsAssembler.assemble(
-            totals: totals,
-            models: models,
-            levels: nil,
-            includeBreakdown: true,
-            now: now
-        )
-        XCTAssertEqual(both.modelsRefreshedAt, now)
-        XCTAssertNil(both.levelsRefreshedAt)
-        XCTAssertEqual(both.breakdownRefreshedAt, now)
-        XCTAssertEqual(both.modelsQuerySucceeded, true)
-        XCTAssertEqual(both.levelsQuerySucceeded, false)
-
-        let levels = try MetricsResponseDecoder.decode(
-            Data(#"{"data":[{"level":"ERROR","count_count":"2"}]}"#.utf8)
-        )
-        let levelsOnly = DailyMetricsAssembler.assemble(
-            totals: totals,
-            models: nil,
-            levels: levels,
-            includeBreakdown: true,
-            now: now
-        )
-        XCTAssertNil(levelsOnly.modelsRefreshedAt)
-        XCTAssertEqual(levelsOnly.levelsRefreshedAt, now)
-        XCTAssertEqual(levelsOnly.breakdownRefreshedAt, now)
-    }
-
-    func testMergeUpdatesOnlySucceededSectionTimestamp() throws {
-        let previous = DailyMetrics(
-            totalCost: 1,
-            errorCount: 7,
-            topModels: [ModelCost(name: "kept", cost: 2)],
-            totalsRefreshedAt: Date(timeIntervalSince1970: 10),
-            modelsRefreshedAt: Date(timeIntervalSince1970: 10),
-            levelsRefreshedAt: Date(timeIntervalSince1970: 10)
-        )
-        let fetched = DailyMetrics(
-            totalCost: 5,
-            errorCount: 0,
-            topModels: [],
-            totalsRefreshedAt: Date(timeIntervalSince1970: 300),
-            modelsRefreshedAt: nil,
-            levelsRefreshedAt: Date(timeIntervalSince1970: 300),
-            modelsQuerySucceeded: false,
-            levelsQuerySucceeded: true
-        )
-
-        let merged = DailyMetricsAssembler.merge(
-            previous: previous,
-            fetched: fetched,
-            includeBreakdown: true,
-            at: Date(timeIntervalSince1970: 300)
-        )
-
-        XCTAssertEqual(merged.topModels.map(\.name), ["kept"])
-        XCTAssertEqual(merged.modelsRefreshedAt, Date(timeIntervalSince1970: 10))
-        XCTAssertEqual(merged.levelsRefreshedAt, Date(timeIntervalSince1970: 300))
-        XCTAssertEqual(merged.errorCount!, 0, accuracy: 0.0001)
-        // breakdownRefreshedAt = min(models, levels)
-        XCTAssertEqual(merged.breakdownRefreshedAt, Date(timeIntervalSince1970: 10))
-    }
-
-    func testInvalidMetricStringPropagatesAsMalformed() {
-        let bad = Data(#"{"data":[{"sum_totalCost":"not-a-number"}]}"#.utf8)
-        XCTAssertThrowsError(try MetricsResponseDecoder.decode(bad)) { error in
-            guard let appError = error as? AppError,
-                  case .malformedResponse = appError else {
-                return XCTFail("Expected malformedResponse, got \(error)")
-            }
-        }
-    }
-
-    func testCompatibilityDegradedFlagPreservedOnMerge() {
-        let previous = DailyMetrics(totalCost: 1, totalsRefreshedAt: Date(timeIntervalSince1970: 1))
-        let fetched = DailyMetrics(
-            totalCost: 2,
-            totalsRefreshedAt: Date(timeIntervalSince1970: 2),
-            compatibilityDegraded: true
-        )
-        let merged = DailyMetricsAssembler.merge(
-            previous: previous,
-            fetched: fetched,
-            includeBreakdown: false,
-            at: Date(timeIntervalSince1970: 2)
-        )
-        XCTAssertTrue(merged.compatibilityDegraded)
     }
 }

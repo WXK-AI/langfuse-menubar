@@ -2,15 +2,14 @@ import Foundation
 
 /// Pure helpers deciding when breakdown (top models + errors) should be fetched.
 enum RefreshPlanner {
-    /// Minimum interval between automatic breakdown refreshes (4 hours).
-    /// Longer cadence protects Langfuse Cloud Hobby metrics quota (100 req/day).
-    static let breakdownMinimumInterval: TimeInterval = 4 * 3600
+    /// Minimum interval between automatic breakdown refreshes (1 hour).
+    static let breakdownMinimumInterval: TimeInterval = 3600
 
     /// Whether the next refresh should include the breakdown pack.
     /// - Parameters:
     ///   - now: Current time.
     ///   - lastBreakdown: Timestamp of last successful breakdown fetch, or nil if never.
-    ///   - minimumInterval: Cadence floor (default 4 hours).
+    ///   - minimumInterval: Cadence floor (default 1 hour).
     ///   - force: Manual refresh / first connection — always fetch breakdown.
     static func shouldFetchBreakdown(
         now: Date,
@@ -23,7 +22,7 @@ enum RefreshPlanner {
         return now.timeIntervalSince(last) >= minimumInterval
     }
 
-    /// Whether automatic timer refresh should run for a given rate-limit bucket, or pause.
+    /// Whether automatic timer refresh should run, or pause for rate limiting.
     static func shouldRunAutomaticRefresh(
         now: Date,
         rateLimitedUntil: Date?

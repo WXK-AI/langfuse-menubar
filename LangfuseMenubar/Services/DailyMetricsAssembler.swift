@@ -10,16 +10,14 @@ enum DailyMetricsAssembler {
     ///   - levels: Optional count-by-level response. Pass `nil` when the level query
     ///     failed (non-fatal) or was not requested.
     ///   - includeBreakdown: When false, breakdown fields stay empty/nil and
-    ///     per-section breakdown stamps are nil (caller should preserve prior breakdown).
-    ///   - now: Timestamp stamped on totals (and each successful secondary section).
-    ///   - compatibilityDegraded: True when totals came from the cost-only 400 fallback.
+    ///     `breakdownRefreshedAt` is nil (caller should preserve prior breakdown).
+    ///   - now: Timestamp stamped on totals (and breakdown when any secondary succeeds).
     static func assemble(
         totals: MetricsResponse,
         models: MetricsResponse?,
         levels: MetricsResponse?,
         includeBreakdown: Bool = true,
-        now: Date = Date(),
-        compatibilityDegraded: Bool = false
+        now: Date = Date()
     ) -> DailyMetrics {
         let first = totals.firstRow
 
@@ -33,9 +31,7 @@ enum DailyMetricsAssembler {
                 errorCount: nil,
                 topModels: [],
                 totalsRefreshedAt: now,
-                modelsRefreshedAt: nil,
-                levelsRefreshedAt: nil,
-                compatibilityDegraded: compatibilityDegraded,
+                breakdownRefreshedAt: nil,
                 modelsQuerySucceeded: nil,
                 levelsQuerySucceeded: nil
             )
@@ -55,9 +51,7 @@ enum DailyMetricsAssembler {
             errorCount: errorCount,
             topModels: topModels,
             totalsRefreshedAt: now,
-            modelsRefreshedAt: modelsOK ? now : nil,
-            levelsRefreshedAt: levelsOK ? now : nil,
-            compatibilityDegraded: compatibilityDegraded,
+            breakdownRefreshedAt: (modelsOK || levelsOK) ? now : nil,
             modelsQuerySucceeded: modelsOK,
             levelsQuerySucceeded: levelsOK
         )
@@ -78,9 +72,8 @@ enum DailyMetricsAssembler {
 
     /// Merge a fetch result into previous metrics.
     /// - Totals always replace.
-    /// - When `includeBreakdown` is false, prior topModels/errorCount/per-section stamps are kept.
+    /// - When `includeBreakdown` is false, prior topModels/errorCount/breakdownRefreshedAt are kept.
     /// - When true: replace topModels only if models succeeded; errorCount only if levels succeeded.
-    ///   Each section's timestamp updates only on that section's success.
     /// - `lastActivityAt` / `lastActivityRefreshedAt` are never overwritten here (updated separately).
     static func merge(
         previous: DailyMetrics,
@@ -95,7 +88,6 @@ enum DailyMetricsAssembler {
         result.avgLatencyMs = fetched.avgLatencyMs
         result.p95LatencyMs = fetched.p95LatencyMs
         result.totalsRefreshedAt = date
-        result.compatibilityDegraded = fetched.compatibilityDegraded
         // Preserve prior last-activity; AppModel applies best-effort activity updates separately.
 
         guard includeBreakdown else {
@@ -108,11 +100,12 @@ enum DailyMetricsAssembler {
 
         if modelsOK {
             result.topModels = fetched.topModels
-            result.modelsRefreshedAt = fetched.modelsRefreshedAt ?? date
         }
         if levelsOK {
             result.errorCount = fetched.errorCount
-            result.levelsRefreshedAt = fetched.levelsRefreshedAt ?? date
+        }
+        if modelsOK || levelsOK {
+            result.breakdownRefreshedAt = fetched.breakdownRefreshedAt ?? date
         }
         result.clearFetchMetadata()
         return result

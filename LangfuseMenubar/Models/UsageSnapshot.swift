@@ -32,20 +32,10 @@ struct UsageSnapshot: Equatable, Sendable {
         }
     }
 
-    /// Breakdown last refresh (min of per-section); nil if never fetched successfully.
+    /// Breakdown last refresh; nil if never fetched successfully.
     var breakdownRefreshedAt: Date? {
         get { metrics.breakdownRefreshedAt }
         set { metrics.breakdownRefreshedAt = newValue }
-    }
-
-    var modelsRefreshedAt: Date? {
-        get { metrics.modelsRefreshedAt }
-        set { metrics.modelsRefreshedAt = newValue }
-    }
-
-    var levelsRefreshedAt: Date? {
-        get { metrics.levelsRefreshedAt }
-        set { metrics.levelsRefreshedAt = newValue }
     }
 
     /// Latest observation activity timestamp (privacy-safe: time only).
@@ -58,11 +48,6 @@ struct UsageSnapshot: Equatable, Sendable {
     var lastActivityRefreshedAt: Date? {
         get { metrics.lastActivityRefreshedAt }
         set { metrics.lastActivityRefreshedAt = newValue }
-    }
-
-    var compatibilityDegraded: Bool {
-        get { metrics.compatibilityDegraded }
-        set { metrics.compatibilityDegraded = newValue }
     }
 
     static let empty = UsageSnapshot(

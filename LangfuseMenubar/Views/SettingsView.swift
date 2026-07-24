@@ -134,10 +134,6 @@ struct SettingsView: View {
                     Text(interval.title).tag(interval)
                 }
             }
-            Text("Faster polling on Langfuse Cloud Hobby (100 metrics requests/day) may exhaust quota — prefer 30 min or self-hosting for 1–15 min intervals.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

@@ -309,89 +309,6 @@ final class LangfuseAPIClientTests: XCTestCase {
         XCTAssertNil(metrics.observationCount)
         XCTAssertNil(metrics.avgLatencyMs)
         XCTAssertNil(metrics.p95LatencyMs)
-        XCTAssertTrue(metrics.compatibilityDegraded)
-    }
-
-    func testModels429RethrowsRateLimited() async {
-        URLProtocolMock.requestHandler = { [weak self] request in
-            guard let self else { throw URLError(.cancelled) }
-            switch self.classify(request) {
-            case "totals":
-                return try self.okResponse(
-                    for: request,
-                    body: #"{"data":[{"sum_totalCost":"1.0","sum_totalTokens":10,"count_count":"1","avg_latency":1,"p95_latency":2}]}"#
-                )
-            case "models":
-                return try self.okResponse(
-                    for: request,
-                    body: "slow",
-                    status: 429,
-                    headers: ["Retry-After": "30"]
-                )
-            case "levels":
-                return try self.okResponse(
-                    for: request,
-                    body: #"{"data":[{"level":"ERROR","count_count":"1"}]}"#
-                )
-            default:
-                return try self.okResponse(for: request, body: #"{"data":[]}"#)
-            }
-        }
-
-        do {
-            _ = try await client.fetchDailyMetrics(
-                host: "https://example.test",
-                publicKey: "pk",
-                secretKey: "sk",
-                now: Date(timeIntervalSince1970: 1_700_000_000),
-                options: .full
-            )
-            XCTFail("Expected throw")
-        } catch {
-            let mapped = AppError.map(error)
-            guard case .rateLimited = mapped else {
-                return XCTFail("Expected rateLimited, got \(mapped)")
-            }
-        }
-    }
-
-    func testModels500StillReturnsTotalsWithoutModels() async throws {
-        URLProtocolMock.requestHandler = { [weak self] request in
-            guard let self else { throw URLError(.cancelled) }
-            switch self.classify(request) {
-            case "totals":
-                return try self.okResponse(
-                    for: request,
-                    body: #"{"data":[{"sum_totalCost":"2.0","sum_totalTokens":50,"count_count":"1","avg_latency":5,"p95_latency":9}]}"#
-                )
-            case "models":
-                return try self.okResponse(for: request, body: "fail", status: 500)
-            case "levels":
-                return try self.okResponse(
-                    for: request,
-                    body: #"{"data":[{"level":"ERROR","count_count":"1"}]}"#
-                )
-            default:
-                return try self.okResponse(for: request, body: #"{"data":[]}"#)
-            }
-        }
-
-        let metrics = try await client.fetchDailyMetrics(
-            host: "https://example.test",
-            publicKey: "pk",
-            secretKey: "sk",
-            now: Date(timeIntervalSince1970: 1_700_000_000),
-            options: .full
-        )
-
-        XCTAssertEqual(metrics.totalCost!, 2.0, accuracy: 0.0001)
-        XCTAssertTrue(metrics.topModels.isEmpty)
-        XCTAssertEqual(metrics.errorCount!, 1, accuracy: 0.0001)
-        XCTAssertEqual(metrics.modelsQuerySucceeded, false)
-        XCTAssertEqual(metrics.levelsQuerySucceeded, true)
-        XCTAssertNil(metrics.modelsRefreshedAt)
-        XCTAssertNotNil(metrics.levelsRefreshedAt)
-        XCTAssertFalse(metrics.compatibilityDegraded)
     }
 
     func test429WithRetryAfterThrowsRateLimited() async {
@@ -490,14 +407,8 @@ final class LangfuseAPIClientTests: XCTestCase {
         let items = components.queryItems ?? []
         let fields = items.first(where: { $0.name == "fields" })?.value
         let limit = items.first(where: { $0.name == "limit" })?.value
-        let fromStart = items.first(where: { $0.name == "fromStartTime" })?.value
-        let toStart = items.first(where: { $0.name == "toStartTime" })?.value
         XCTAssertEqual(fields, "core")
         XCTAssertEqual(limit, "1")
-        XCTAssertNotNil(fromStart)
-        XCTAssertNotNil(toStart)
-        XCTAssertFalse(fromStart!.isEmpty)
-        XCTAssertFalse(toStart!.isEmpty)
 
         // Privacy: must not request io / metadata / prompt / usage / model field packs.
         let raw = url.absoluteString
@@ -509,8 +420,6 @@ final class LangfuseAPIClientTests: XCTestCase {
         XCTAssertFalse(raw.contains("fields=core,") || raw.contains("fields=core%2C"))
         // Absolute path
         XCTAssertTrue(raw.contains("/api/public/v2/observations"))
-        XCTAssertTrue(raw.contains("fromStartTime=") || raw.contains("fromStartTime%3D") || items.contains(where: { $0.name == "fromStartTime" }))
-        XCTAssertTrue(items.contains(where: { $0.name == "toStartTime" }))
     }
 
     func testFetchLatestActivityEmptyDataReturnsNil() async throws {
@@ -619,8 +528,6 @@ final class LangfuseAPIClientTests: XCTestCase {
 
         XCTAssertTrue(rawURL.contains("fields=core"))
         XCTAssertTrue(rawURL.contains("limit=1"))
-        XCTAssertTrue(rawURL.contains("fromStartTime=") || rawURL.contains("fromStartTime%3D"))
-        XCTAssertTrue(rawURL.contains("toStartTime=") || rawURL.contains("toStartTime%3D"))
         let lowered = rawURL.lowercased()
         XCTAssertFalse(lowered.contains("fields=io"))
         XCTAssertFalse(lowered.contains("fields=core%2cio") || lowered.contains("fields=core,io"))

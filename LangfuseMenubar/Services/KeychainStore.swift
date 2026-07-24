@@ -25,41 +25,20 @@ struct KeychainStore: KeychainStoreing, Sendable {
         self.service = service
     }
 
-    /// Atomic-ish update: prefer `SecItemUpdate` over delete-then-add so a failure
-    /// cannot leave the account without a working secret.
     func setSecret(_ data: Data, account: String) throws {
-        let baseQuery: [String: Any] = [
+        try deleteSecret(account: account)
+
+        let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account
+            kSecAttrAccount as String: account,
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock
         ]
 
-        // Probe existence without returning the secret value.
-        let existsStatus = SecItemCopyMatching(baseQuery as CFDictionary, nil)
-
-        if existsStatus == errSecSuccess {
-            let attributes: [String: Any] = [
-                kSecValueData as String: data
-            ]
-            let updateStatus = SecItemUpdate(baseQuery as CFDictionary, attributes as CFDictionary)
-            if updateStatus == errSecSuccess {
-                return
-            }
-            // Race: item disappeared between probe and update — fall through to add once.
-            if updateStatus != errSecItemNotFound {
-                throw AppError.keychain("Unable to update credential (OSStatus \(updateStatus)).")
-            }
-        } else if existsStatus != errSecItemNotFound {
-            throw AppError.keychain("Unable to inspect credential (OSStatus \(existsStatus)).")
-        }
-
-        var addQuery = baseQuery
-        addQuery[kSecValueData as String] = data
-        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-
-        let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
-        guard addStatus == errSecSuccess else {
-            throw AppError.keychain("Unable to store credential (OSStatus \(addStatus)).")
+        let status = SecItemAdd(query as CFDictionary, nil)
+        guard status == errSecSuccess else {
+            throw AppError.keychain("Unable to store credential (OSStatus \(status)).")
         }
     }
 
