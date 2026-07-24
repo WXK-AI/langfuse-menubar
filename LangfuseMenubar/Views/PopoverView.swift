@@ -1,8 +1,8 @@
 import SwiftUI
+import AppKit
 
 struct PopoverView: View {
     @EnvironmentObject private var model: AppModel
-    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -16,7 +16,7 @@ struct PopoverView: View {
         .frame(width: 300)
         .onAppear {
             if !model.hasCompletedOnboarding {
-                openSettings()
+                showSettings()
             }
         }
     }
@@ -219,8 +219,7 @@ struct PopoverView: View {
 
             HStack(spacing: 8) {
                 Button("Settings…") {
-                    model.prepareSettingsForm()
-                    openSettings()
+                    showSettings()
                 }
                 .keyboardShortcut(",", modifiers: .command)
 
@@ -235,5 +234,11 @@ struct PopoverView: View {
             .foregroundStyle(.secondary)
             .padding(.top, 2)
         }
+    }
+
+    private func showSettings() {
+        model.prepareSettingsForm()
+        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
 }
