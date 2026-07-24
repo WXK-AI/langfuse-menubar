@@ -11,18 +11,44 @@ struct DailyMetrics: Equatable, Sendable {
     var topModels: [ModelCost]
     /// When totals fields were last successfully refreshed.
     var totalsRefreshedAt: Date
-    /// When breakdown fields (topModels + errorCount) were last successfully refreshed.
-    var breakdownRefreshedAt: Date?
+    /// When top-models breakdown was last successfully refreshed.
+    var modelsRefreshedAt: Date?
+    /// When error-level breakdown was last successfully refreshed.
+    var levelsRefreshedAt: Date?
     /// Most recent observation `startTime` from Observations API v2 (core fields only).
     var lastActivityAt: Date?
-    /// When last-activity was last successfully refreshed (even if value unchanged).
+    /// When last-activity was last successfully refreshed (even if value unchanged / empty).
     var lastActivityRefreshedAt: Date?
+    /// True when totals came from the cost-only HTTP 400 fallback (limited server support).
+    var compatibilityDegraded: Bool
 
     /// Transient fetch metadata: models secondary query decoded (nil = not attempted).
     /// Not meaningful in stored snapshots after merge.
     var modelsQuerySucceeded: Bool?
     /// Transient fetch metadata: levels secondary query decoded (nil = not attempted).
     var levelsQuerySucceeded: Bool?
+
+    /// When breakdown fields were last successfully refreshed (min of per-section stamps).
+    /// Used as the single cadence gate for the breakdown pack.
+    var breakdownRefreshedAt: Date? {
+        get {
+            switch (modelsRefreshedAt, levelsRefreshedAt) {
+            case let (m?, l?):
+                return min(m, l)
+            case let (m?, nil):
+                return m
+            case let (nil, l?):
+                return l
+            case (nil, nil):
+                return nil
+            }
+        }
+        set {
+            // Assigning the combined stamp updates both sections (legacy / tests).
+            modelsRefreshedAt = newValue
+            levelsRefreshedAt = newValue
+        }
+    }
 
     init(
         totalCost: Double? = nil,
@@ -33,9 +59,12 @@ struct DailyMetrics: Equatable, Sendable {
         errorCount: Double? = nil,
         topModels: [ModelCost] = [],
         totalsRefreshedAt: Date = Date(),
+        modelsRefreshedAt: Date? = nil,
+        levelsRefreshedAt: Date? = nil,
         breakdownRefreshedAt: Date? = nil,
         lastActivityAt: Date? = nil,
         lastActivityRefreshedAt: Date? = nil,
+        compatibilityDegraded: Bool = false,
         modelsQuerySucceeded: Bool? = nil,
         levelsQuerySucceeded: Bool? = nil
     ) {
@@ -47,14 +76,22 @@ struct DailyMetrics: Equatable, Sendable {
         self.errorCount = errorCount
         self.topModels = topModels
         self.totalsRefreshedAt = totalsRefreshedAt
-        self.breakdownRefreshedAt = breakdownRefreshedAt
+        // Prefer explicit per-section stamps; fall back to combined breakdownRefreshedAt.
+        if modelsRefreshedAt != nil || levelsRefreshedAt != nil {
+            self.modelsRefreshedAt = modelsRefreshedAt
+            self.levelsRefreshedAt = levelsRefreshedAt
+        } else {
+            self.modelsRefreshedAt = breakdownRefreshedAt
+            self.levelsRefreshedAt = breakdownRefreshedAt
+        }
         self.lastActivityAt = lastActivityAt
         self.lastActivityRefreshedAt = lastActivityRefreshedAt
+        self.compatibilityDegraded = compatibilityDegraded
         self.modelsQuerySucceeded = modelsQuerySucceeded
         self.levelsQuerySucceeded = levelsQuerySucceeded
     }
 
-    static let empty = DailyMetrics(totalsRefreshedAt: .distantPast, breakdownRefreshedAt: nil)
+    static let empty = DailyMetrics(totalsRefreshedAt: .distantPast)
 
     /// Drop transient fetch flags after merging into a stored snapshot.
     mutating func clearFetchMetadata() {

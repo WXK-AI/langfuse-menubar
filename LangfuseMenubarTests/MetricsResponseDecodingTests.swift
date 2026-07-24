@@ -133,4 +133,71 @@ final class MetricsResponseDecodingTests: XCTestCase {
         XCTAssertEqual(response.data[1].dimensionValue("level"), "ERROR")
         XCTAssertEqual(response.data[1].countCount!, 3, accuracy: 0.0001)
     }
+
+    func testInvalidNumericStringMetricThrows() {
+        let json = #"{"data":[{"sum_totalCost":"invalid"}]}"#
+        XCTAssertThrowsError(try MetricsResponseDecoder.decode(Data(json.utf8))) { error in
+            guard let appError = error as? AppError,
+                  case .malformedResponse = appError else {
+                return XCTFail("Expected malformedResponse, got \(error)")
+            }
+        }
+    }
+
+    func testEmptyAndNullStringMetricsTolerateAsNil() throws {
+        let empty = #"{"data":[{"sum_totalCost":""}]}"#
+        let costEmpty = try MetricsResponseDecoder.extractTodayCost(from: Data(empty.utf8))
+        XCTAssertNil(costEmpty)
+
+        let nullStr = #"{"data":[{"sum_totalCost":"null"}]}"#
+        let costNull = try MetricsResponseDecoder.extractTodayCost(from: Data(nullStr.utf8))
+        XCTAssertNil(costNull)
+
+        let ws = #"{"data":[{"sum_totalCost":"   "}]}"#
+        let costWS = try MetricsResponseDecoder.extractTodayCost(from: Data(ws.utf8))
+        XCTAssertNil(costWS)
+    }
+
+    func testNonFiniteDoubleThrows() {
+        // JSON does not allow bare NaN; use a string that parses to inf via Double.
+        // Encode via a number that is non-finite is not valid JSON — test FlexibleNumber path
+        // and string "inf" / "nan" if Double accepts them.
+        if Double("nan")?.isNaN == true {
+            let json = #"{"data":[{"sum_totalCost":"nan"}]}"#
+            XCTAssertThrowsError(try MetricsResponseDecoder.decode(Data(json.utf8))) { error in
+                guard let appError = error as? AppError,
+                      case .malformedResponse = appError else {
+                    return XCTFail("Expected malformedResponse for nan, got \(error)")
+                }
+            }
+        }
+        if Double("inf")?.isInfinite == true {
+            let json = #"{"data":[{"sum_totalCost":"inf"}]}"#
+            XCTAssertThrowsError(try MetricsResponseDecoder.decode(Data(json.utf8))) { error in
+                guard let appError = error as? AppError,
+                      case .malformedResponse = appError else {
+                    return XCTFail("Expected malformedResponse for inf, got \(error)")
+                }
+            }
+        }
+
+        // Direct FlexibleValue with non-finite double init is not via JSON; decode path above covers strings.
+        // Construct JSON number via NSNumber isn't straightforward for nan — FlexibleNumber unit:
+        let nanValue = FlexibleValue(doubleValue: Double.nan)
+        // Stored doubles from init(doubleValue:) are not re-validated; decode path is the gate.
+        _ = nanValue
+    }
+
+    func testFlexibleNumberRejectsGarbageString() {
+        let data = Data(#""not-a-number""#.utf8)
+        XCTAssertThrowsError(try JSONDecoder().decode(FlexibleNumber.self, from: data))
+    }
+
+    func testDimensionNonNumericStringStillDecodes() throws {
+        // Model names must remain valid even though they are non-numeric strings.
+        let json = #"{"data":[{"providedModelName":"gpt-4o","sum_totalCost":"0.5"}]}"#
+        let response = try MetricsResponseDecoder.decode(Data(json.utf8))
+        XCTAssertEqual(response.data[0].dimensionValue("providedModelName"), "gpt-4o")
+        XCTAssertEqual(response.data[0].sumTotalCost!, 0.5, accuracy: 0.0001)
+    }
 }
