@@ -76,6 +76,47 @@ final class DailyMetricsMappingTests: XCTestCase {
         XCTAssertEqual(merged.sparklineRefreshedAt, previous.sparklineRefreshedAt)
         XCTAssertNil(merged.sparklineQuerySucceeded)
     }
+    func testTopModelsCarryUsageWhenServerProvidesIt() throws {
+        let modelsJSON = #"""
+        {"data":[
+            {"providedModelName":"gpt-4o","sum_totalCost":"0.90","sum_inputTokens":"12400","sum_outputTokens":3100,"sum_totalTokens":"15500","count_count":42},
+            {"providedModelName":"legacy-row","sum_totalCost":0.40}
+        ]}
+        """#
+        let totalsJSON = #"{"data":[{"sum_totalCost":"1.30"}]}"#
+
+        let totals = try MetricsResponseDecoder.decode(Data(totalsJSON.utf8))
+        let models = try MetricsResponseDecoder.decode(Data(modelsJSON.utf8))
+
+        let metrics = DailyMetricsAssembler.assemble(totals: totals, models: models, levels: nil)
+
+        XCTAssertEqual(metrics.topModels.count, 2)
+        let rich = metrics.topModels[0]
+        XCTAssertEqual(rich.name, "gpt-4o")
+        XCTAssertEqual(rich.inputTokens!, 12_400, accuracy: 0.0001)
+        XCTAssertEqual(rich.outputTokens!, 3_100, accuracy: 0.0001)
+        XCTAssertEqual(rich.totalTokens!, 15_500, accuracy: 0.0001)
+        XCTAssertEqual(rich.observationCount!, 42, accuracy: 0.0001)
+        // Cost-only rows keep nil usage — never fabricated zeros.
+        let legacy = metrics.topModels[1]
+        XCTAssertNil(legacy.inputTokens)
+        XCTAssertNil(legacy.outputTokens)
+        XCTAssertNil(legacy.totalTokens)
+        XCTAssertNil(legacy.observationCount)
+    }
+
+    func testTopModelsCapIsFive() throws {
+        let rows = (1...8)
+            .map { #"{"providedModelName":"m\#($0)","sum_totalCost":\#($0)}"# }
+            .joined(separator: ",")
+        let models = try MetricsResponseDecoder.decode(Data(#"{"data":[\#(rows)]}"#.utf8))
+        let totals = try MetricsResponseDecoder.decode(Data(#"{"data":[{"sum_totalCost":"36"}]}"#.utf8))
+
+        let metrics = DailyMetricsAssembler.assemble(totals: totals, models: models, levels: nil)
+
+        XCTAssertEqual(metrics.topModels.map(\.name), ["m8", "m7", "m6", "m5", "m4"])
+    }
+
     func testAssemblesFullPack() throws {
         let totalsJSON = #"{"data":[{"sum_totalCost":"1.42","sum_totalTokens":12400,"count_count":"37","avg_latency":412.5,"p95_latency":"980"}]}"#
         let modelsJSON = #"{"data":[{"providedModelName":"gpt-4o","sum_totalCost":"0.90"},{"providedModelName":"claude-3-5-sonnet","sum_totalCost":0.40},{"providedModelName":"gpt-4o-mini","sum_totalCost":"0.12"}]}"#
@@ -148,15 +189,15 @@ final class DailyMetricsMappingTests: XCTestCase {
         XCTAssertNil(metrics.p95LatencyMs)
     }
 
-    func testTopModelsSkipsMissingCostUsesUnknownNameCapsAtThreeAndSorts() throws {
+    func testTopModelsSkipsMissingCostUsesUnknownNameAndSorts() throws {
         let totals = try MetricsResponseDecoder.decode(Data(#"{"data":[{}]}"#.utf8))
-        // Unordered costs; blank name with cost → Unknown; missing cost skipped; cap 3 after filter.
+        // Unordered costs; blank name with cost → Unknown; missing cost skipped.
         let modelsJSON = #"{"data":[{"providedModelName":"","sum_totalCost":"9"},{"providedModelName":"a","sum_totalCost":"1"},{"providedModelName":"missing"},{"providedModelName":"b","sum_totalCost":"2"},{"providedModelName":"c","sum_totalCost":"3"},{"providedModelName":"d","sum_totalCost":"4"}]}"#
         let models = try MetricsResponseDecoder.decode(Data(modelsJSON.utf8))
 
         let metrics = DailyMetricsAssembler.assemble(totals: totals, models: models, levels: nil)
-        // Sorted desc by cost: Unknown(9), d(4), c(3) — a/b dropped by cap.
-        XCTAssertEqual(metrics.topModels.map(\.name), ["Unknown", "d", "c"])
+        // Sorted desc by cost; the "missing" row is skipped, all costed rows fit the cap of 5.
+        XCTAssertEqual(metrics.topModels.map(\.name), ["Unknown", "d", "c", "b", "a"])
         XCTAssertEqual(metrics.topModels[0].cost, 9, accuracy: 0.0001)
         XCTAssertEqual(metrics.topModels[1].cost, 4, accuracy: 0.0001)
         XCTAssertEqual(metrics.topModels[2].cost, 3, accuracy: 0.0001)

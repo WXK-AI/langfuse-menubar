@@ -14,6 +14,8 @@ struct MetricsResponse: Decodable, Equatable, Sendable {
         private static let measureKeys: Set<String> = [
             "sum_totalCost",
             "sum_totalTokens",
+            "sum_inputTokens",
+            "sum_outputTokens",
             "count_count",
             "avg_latency",
             "p95_latency"
@@ -53,6 +55,8 @@ struct MetricsResponse: Decodable, Equatable, Sendable {
 
         var sumTotalCost: Double? { double(forKey: "sum_totalCost") }
         var sumTotalTokens: Double? { double(forKey: "sum_totalTokens") }
+        var sumInputTokens: Double? { double(forKey: "sum_inputTokens") }
+        var sumOutputTokens: Double? { double(forKey: "sum_outputTokens") }
         var countCount: Double? { double(forKey: "count_count") }
         var avgLatency: Double? { double(forKey: "avg_latency") }
         var p95Latency: Double? { double(forKey: "p95_latency") }

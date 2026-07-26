@@ -123,11 +123,14 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
         // Breakdown pack: three separate queries (API cannot combine dimensions/time series).
         // Fired together with async let only when includeBreakdown is true.
         // Secondary 429s are rethrown so AppModel can pause metrics; other errors stay optional.
-        let models: MetricsResponse?
+        var models: MetricsResponse?
         let levels: MetricsResponse?
         let sparkline: MetricsResponse?
         if options.includeBreakdown {
             let modelsQuery = try MetricsQueryBuilder.encodeToJSONString(
+                MetricsQueryBuilder.usageByModelQuery(from: bounds.start, to: bounds.end)
+            )
+            let legacyModelsQuery = try MetricsQueryBuilder.encodeToJSONString(
                 MetricsQueryBuilder.costByModelQuery(from: bounds.start, to: bounds.end)
             )
             let levelsQuery = try MetricsQueryBuilder.encodeToJSONString(
@@ -144,6 +147,10 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
             let modelsURL = try metricsURLWithQuery(
                 metricsURL,
                 queryJSON: modelsQuery
+            )
+            let legacyModelsURL = try metricsURLWithQuery(
+                metricsURL,
+                queryJSON: legacyModelsQuery
             )
             let levelsURL = try metricsURLWithQuery(
                 metricsURL,
@@ -192,6 +199,23 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
                 models = value
             case .failure:
                 models = nil
+            }
+            // Older servers reject the extra usage measures; retry cost-only
+            // so the models section degrades to names + costs, not to nothing.
+            if models == nil {
+                let legacyRes = await Self.fetchOptionalMetrics(
+                    url: legacyModelsURL,
+                    publicKey: publicKey,
+                    secretKey: secretKey,
+                    timeout: Self.optionalTimeout,
+                    session: urlSession
+                )
+                if case .failure(let error) = legacyRes, case .rateLimited = AppError.map(error) {
+                    throw AppError.map(error)
+                }
+                if case .success(let value) = legacyRes {
+                    models = value
+                }
             }
             switch lRes {
             case .success(let value):

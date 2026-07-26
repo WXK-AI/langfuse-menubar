@@ -147,11 +147,20 @@ enum DailyMetricsAssembler {
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             // Keep rows with cost even if name is blank so we don't waste top slots.
             let name = rawName.isEmpty ? "Unknown" : rawName
-            candidates.append(ModelCost(name: name, cost: cost))
+            candidates.append(
+                ModelCost(
+                    name: name,
+                    cost: cost,
+                    inputTokens: row.sumInputTokens,
+                    outputTokens: row.sumOutputTokens,
+                    totalTokens: row.sumTotalTokens,
+                    observationCount: row.countCount
+                )
+            )
         }
         // Safety net if API order is wrong or client filtered out of order.
         candidates.sort { $0.cost > $1.cost }
-        return Array(candidates.prefix(3))
+        return Array(candidates.prefix(5))
     }
 
     private static func errorCount(from levels: MetricsResponse) -> Double {

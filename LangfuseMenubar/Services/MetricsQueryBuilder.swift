@@ -112,8 +112,30 @@ enum MetricsQueryBuilder {
         )
     }
 
+    /// Per-model usage: cost plus input/output/total tokens and observation
+    /// count, grouped by providedModelName. Servers that reject the extra
+    /// measures fall back to `costByModelQuery`.
+    static func usageByModelQuery(from: Date, to: Date) -> Query {
+        Query(
+            view: "observations",
+            metrics: [
+                MetricSpec(measure: "totalCost", aggregation: "sum"),
+                MetricSpec(measure: "inputTokens", aggregation: "sum"),
+                MetricSpec(measure: "outputTokens", aggregation: "sum"),
+                MetricSpec(measure: "totalTokens", aggregation: "sum"),
+                MetricSpec(measure: "count", aggregation: "count")
+            ],
+            dimensions: [Dimension(field: "providedModelName")],
+            filters: [],
+            fromTimestamp: DateRangeCalculator.iso8601UTCString(from: from),
+            toTimestamp: DateRangeCalculator.iso8601UTCString(from: to),
+            orderBy: [OrderBy(field: "sum_totalCost", direction: "desc")],
+            config: Config(row_limit: 10)
+        )
+    }
+
     /// Top models by cost (providedModelName dimension, ordered desc).
-    /// Fetches up to 10 rows; assembler filters missing costs and caps display at 3.
+    /// Legacy fallback for `usageByModelQuery`; assembler filters missing costs.
     static func costByModelQuery(from: Date, to: Date) -> Query {
         Query(
             view: "observations",

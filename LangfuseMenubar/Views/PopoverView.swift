@@ -1,15 +1,13 @@
 import SwiftUI
 import AppKit
 
-/// Menu-bar panel: a single hero number (today's cost) with a budget ring and a
-/// seven-day history, a dense grid of secondary metrics, top models with share
-/// bars, and a demoted metadata + toolbar footer.
+/// Menu-bar panel in the CodexBar mold: a flat, sectioned column — hero cost
+/// with a labeled budget bar, seven-day chart, a grouped metrics list, top
+/// models with share fills, and a demoted metadata + toolbar footer.
 ///
-/// Status is communicated twice on purpose: a compact capsule in the header
-/// carries the words, and the hero card's leading rail carries the color, so
-/// state is visible even when the capsule is out of the first glance.
-/// Transient conditions (stale data, offline, rate limiting, degraded
-/// compatibility, hard errors) render as tinted notice rows.
+/// Status lives in one tinted capsule in the header; transient conditions
+/// (stale data, offline, rate limiting, degraded compatibility, hard errors)
+/// render as tinted notice rows.
 struct PopoverView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.openSettings) private var openSettings
@@ -24,8 +22,9 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 10) {
             header
             noticeStack
-            todayCard
-            metricsGrid
+            todaySection
+            Divider()
+            metricsCard
             topModelsCard
             footer
         }
@@ -141,63 +140,54 @@ struct PopoverView: View {
         return names
     }
 
-    // MARK: - Today (hero + budget ring + seven-day history)
+    // MARK: - Today (hero + budget bar + seven-day history)
 
-    private var todayCard: some View {
+    private var todaySection: some View {
         let warnings = model.thresholdWarnings
-        return HStack(spacing: 0) {
-            Rectangle()
-                .fill(model.status.tint.opacity(0.75))
-                .frame(width: 3)
-                .accessibilityHidden(true)
+        return VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Today's cost")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
 
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .center, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Today's cost")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(model.costDisplay)
+                        .font(.system(size: 30, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(warnings.costBreached ? Color.orange : Color.primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
 
-                        Text(model.costDisplay)
-                            .font(.system(size: 30, weight: .semibold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(warnings.costBreached ? Color.orange : Color.primary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.6)
-
-                        if let delta = deltaVsYesterday {
-                            HStack(spacing: 3) {
-                                Image(systemName: delta.symbol)
-                                    .font(.system(size: 9, weight: .bold))
-                                Text(delta.text)
-                                    .font(.caption2)
-                            }
-                            .foregroundStyle(.secondary)
-                            .padding(.top, 2)
+                    if model.isTodayEmpty {
+                        Text("No usage yet today")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    } else if let delta = deltaVsYesterday {
+                        HStack(spacing: 3) {
+                            Image(systemName: delta.symbol)
+                                .font(.system(size: 9, weight: .bold))
+                            Text(delta.text)
+                                .font(.caption2)
                         }
+                        .foregroundStyle(.secondary)
                     }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(heroAccessibilityLabel(breached: warnings.costBreached))
-
-                    Spacer(minLength: 0)
-
-                    if let fraction = budgetFraction {
-                        BudgetRing(
-                            fraction: fraction,
-                            breached: warnings.costBreached,
-                            limitText: budgetLimitText
-                        )
-                    }
-                }
-
-                if !model.snapshot.metrics.sparkline.isEmpty {
-                    sparklineSection
                 }
             }
-            .padding(12)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(heroAccessibilityLabel(breached: warnings.costBreached))
+
+            if let fraction = budgetFraction {
+                BudgetBar(
+                    fraction: fraction,
+                    breached: warnings.costBreached,
+                    limitText: budgetLimitText,
+                    remainingText: budgetRemainingText
+                )
+            }
+
+            if !model.snapshot.metrics.sparkline.isEmpty {
+                sparklineSection
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(cardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private func heroAccessibilityLabel(breached: Bool) -> String {
@@ -216,12 +206,20 @@ struct PopoverView: View {
     private var budgetFraction: Double? {
         guard model.snapshot.refreshedAt != .distantPast else { return nil }
         guard let limit = model.dailyCostWarning, limit > 0 else { return nil }
-        guard let cost = model.snapshot.todayCost, cost.isFinite else { return nil }
+        guard let cost = model.resolvedTodayCost, cost.isFinite else { return nil }
         return cost / limit
     }
 
     private var budgetLimitText: String {
         Formatters.formatCost(model.dailyCostWarning, style: model.currencyDisplayStyle)
+    }
+
+    /// "$12.40 left" until the daily limit, or nil once it is spent.
+    private var budgetRemainingText: String? {
+        guard let limit = model.dailyCostWarning, limit > 0,
+              let cost = model.resolvedTodayCost, cost.isFinite, cost < limit else { return nil }
+        let remaining = Formatters.formatCost(limit - cost, style: model.currencyDisplayStyle)
+        return "\(remaining) left"
     }
 
     /// Day-over-day change derived from the seven-day history. Days are matched
@@ -239,7 +237,7 @@ struct PopoverView: View {
         let change: Double = (today - previous) / previous
         let percent: Double = abs(change) * 100
         if percent < 0.5 {
-            return ("arrow.right", "Flat vs yesterday")
+            return ("arrow.right", "flat vs yesterday")
         }
         let rounded: String = percent >= 999 ? "999+" : String(format: "%.0f", percent)
         let symbol: String = change >= 0 ? "arrow.up.right" : "arrow.down.right"
@@ -374,45 +372,46 @@ struct PopoverView: View {
         return label
     }
 
-    // MARK: - Secondary metrics grid
+    // MARK: - Metrics list
 
-    private var metricsGrid: some View {
+    private var metricsCard: some View {
         let warnings = model.thresholdWarnings
-        return VStack(spacing: 6) {
-            HStack(spacing: 6) {
-                MetricTile(title: "Tokens", value: model.tokensDisplay)
-                MetricTile(title: "Observations", value: model.observationsDisplay)
-                MetricTile(
-                    title: "Errors",
-                    value: model.errorCountDisplay,
-                    valueColor: model.hasErrors ? Color.red : nil
+        return GroupCard {
+            MetricRow(title: "Tokens", value: model.tokensDisplay)
+            RowSeparator()
+            MetricRow(title: "Observations", value: model.observationsDisplay)
+            RowSeparator()
+            MetricRow(
+                title: "Errors",
+                value: model.errorCountDisplay,
+                valueColor: model.hasErrors ? Color.red : nil
+            )
+            RowSeparator()
+            MetricRow(title: "Avg latency", value: model.avgLatencyDisplay)
+            RowSeparator()
+            MetricRow(
+                title: "P95 latency",
+                value: model.p95LatencyDisplay,
+                isWarning: warnings.p95Breached,
+                warningLabel: "P95 latency above threshold",
+                target: p95TargetText,
+                progress: thresholdProgress(
+                    value: model.snapshot.metrics.p95LatencyMs,
+                    threshold: model.p95LatencyWarningMs
                 )
-            }
-            HStack(spacing: 6) {
-                MetricTile(title: "Avg latency", value: model.avgLatencyDisplay)
-                MetricTile(
-                    title: "P95 latency",
-                    value: model.p95LatencyDisplay,
-                    isWarning: warnings.p95Breached,
-                    warningLabel: "P95 latency above threshold",
-                    detail: p95TargetText,
-                    progress: thresholdProgress(
-                        value: model.snapshot.metrics.p95LatencyMs,
-                        threshold: model.p95LatencyWarningMs
-                    )
+            )
+            RowSeparator()
+            MetricRow(
+                title: "Error rate",
+                value: model.errorRateDisplay,
+                isWarning: warnings.errorRateBreached,
+                warningLabel: "Error rate above threshold",
+                target: errorRateTargetText,
+                progress: thresholdProgress(
+                    value: model.snapshot.metrics.errorRate,
+                    threshold: model.errorRateWarning
                 )
-                MetricTile(
-                    title: "Error rate",
-                    value: model.errorRateDisplay,
-                    isWarning: warnings.errorRateBreached,
-                    warningLabel: "Error rate above threshold",
-                    detail: errorRateTargetText,
-                    progress: thresholdProgress(
-                        value: model.snapshot.metrics.errorRate,
-                        threshold: model.errorRateWarning
-                    )
-                )
-            }
+            )
         }
     }
 
@@ -425,7 +424,7 @@ struct PopoverView: View {
         model.errorRateWarning.map { "target \(Formatters.formatPercent($0))" }
     }
 
-    /// Progress toward a configured ceiling (`nil` hides the tile gauge).
+    /// Progress toward a configured ceiling (`nil` hides the row gauge).
     private func thresholdProgress(value: Double?, threshold: Double?) -> Double? {
         guard model.snapshot.refreshedAt != .distantPast else { return nil }
         guard let threshold, threshold > 0, let value, value.isFinite else { return nil }
@@ -439,55 +438,92 @@ struct PopoverView: View {
         let items = model.snapshot.metrics.topModels
         if !items.isEmpty {
             let maxCost = items.map { $0.cost }.max() ?? 0
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text("Top models")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .accessibilityAddTraits(.isHeader)
 
-                ForEach(Array(items.enumerated()), id: \.element.id) { entry in
-                    modelRow(
-                        index: entry.offset,
-                        item: entry.element,
-                        fraction: maxCost > 0 ? entry.element.cost / maxCost : 0
-                    )
+                GroupCard {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { entry in
+                        if entry.offset > 0 {
+                            RowSeparator()
+                        }
+                        modelRow(
+                            index: entry.offset,
+                            item: entry.element,
+                            fraction: maxCost > 0 ? entry.element.cost / maxCost : 0
+                        )
+                    }
                 }
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(cardBackground)
         }
     }
 
-    /// One line per model; the cost share is drawn as a proportional fill
-    /// behind the row rather than as a separate bar, so each model costs a
-    /// single line of height.
+    /// Name + cost on the first line, token usage on a caption line beneath;
+    /// the cost share is drawn as a proportional fill behind the row.
     private func modelRow(index: Int, item: ModelCost, fraction: Double) -> some View {
-        HStack(spacing: 6) {
-            Text("\(index + 1)")
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.tertiary)
-                .frame(width: 9, alignment: .leading)
-            Text(item.name)
-                .font(.callout)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer(minLength: 8)
-            Text(model.formatModelCost(item.cost))
-                .font(.callout.monospacedDigit())
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 6) {
+                Text("\(index + 1)")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 9, alignment: .leading)
+                Text(item.name)
+                    .font(.callout)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 8)
+                Text(model.formatModelCost(item.cost))
+                    .font(.callout.weight(.semibold).monospacedDigit())
+            }
+            if let usage = Self.usageText(for: item) {
+                Text(usage)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.leading, 15)
+            }
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 3)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(alignment: .leading) {
             GeometryReader { proxy in
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .fill(Color.accentColor.opacity(0.13))
+                Rectangle()
+                    .fill(Color.accentColor.opacity(0.12))
                     .frame(width: Self.shareWidth(fraction: fraction, in: proxy.size.width))
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Model \(index + 1): \(item.name), \(model.formatModelCost(item.cost))")
+        .accessibilityLabel(modelRowAccessibilityLabel(index: index, item: item))
+    }
+
+    /// "in 12.4K · out 3.1K · 42 obs" — whichever pieces the server provided.
+    private static func usageText(for item: ModelCost) -> String? {
+        var parts: [String] = []
+        if let input = item.inputTokens {
+            parts.append("in \(Formatters.formatCompactCount(input))")
+        }
+        if let output = item.outputTokens {
+            parts.append("out \(Formatters.formatCompactCount(output))")
+        }
+        // Total is redundant next to an in/out split; show it only alone.
+        if parts.isEmpty, let total = item.totalTokens {
+            parts.append("\(Formatters.formatCompactCount(total)) tokens")
+        }
+        if let count = item.observationCount {
+            parts.append("\(Formatters.formatIntegerCount(count)) obs")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private func modelRowAccessibilityLabel(index: Int, item: ModelCost) -> String {
+        var label = "Model \(index + 1): \(item.name), \(model.formatModelCost(item.cost))"
+        if let usage = Self.usageText(for: item) {
+            label += ", \(usage)"
+        }
+        return label
     }
 
     private static func shareWidth(fraction: Double, in total: CGFloat) -> CGFloat {
@@ -566,16 +602,7 @@ struct PopoverView: View {
         .accessibilityLabel("\(title): \(value)")
     }
 
-    // MARK: - Shared chrome & helpers
-
-    private var cardBackground: some View {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .fill(Color.primary.opacity(0.05))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
-            )
-    }
+    // MARK: - Shared helpers
 
     private var isLoading: Bool {
         if case .loading = model.status { return true }
@@ -654,7 +681,7 @@ struct PopoverView: View {
 // MARK: - Status tint
 
 private extension ConnectionStatus {
-    /// Shared accent for the header capsule and the hero card's leading rail.
+    /// Accent for the header capsule.
     var tint: Color {
         switch self {
         case .ok: return .green
@@ -807,108 +834,138 @@ private struct NoticeRow: View {
     }
 }
 
-// MARK: - Budget ring
+// MARK: - Budget bar
 
-/// Progress toward the optional daily cost threshold.
-private struct BudgetRing: View {
+/// CodexBar-style labeled limit bar: caption row ("Daily limit" / "38% of
+/// $20.00 · $12.40 left") over a thin tinted track.
+private struct BudgetBar: View {
     let fraction: Double
     let breached: Bool
     let limitText: String
+    let remainingText: String?
 
     var body: some View {
-        VStack(spacing: 3) {
-            ZStack {
-                Circle()
-                    .stroke(Color.primary.opacity(0.10), lineWidth: 4)
-                Circle()
-                    .trim(from: 0, to: clampedFraction)
-                    .stroke(
-                        breached ? Color.orange : Color.accentColor,
-                        style: StrokeStyle(lineWidth: 4, lineCap: .round)
-                    )
-                    .rotationEffect(.degrees(-90))
-                Text(percentText)
-                    .font(.system(size: 9, weight: .semibold).monospacedDigit())
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text("Daily limit")
+                    .font(.caption2)
                     .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Text(captionText)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(breached ? Color.orange : Color.secondary)
+                    .lineLimit(1)
             }
-            .frame(width: 38, height: 38)
-
-            Text("of \(limitText)")
-                .font(.system(size: 9))
-                .foregroundStyle(.tertiary)
-                .lineLimit(1)
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule(style: .continuous)
+                        .fill(Color.primary.opacity(0.08))
+                    Capsule(style: .continuous)
+                        .fill(breached ? Color.orange : Color.accentColor)
+                        .frame(width: fillWidth(in: proxy.size.width))
+                }
+            }
+            .frame(height: 5)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Daily budget used: \(percentText) of \(limitText) threshold")
+        .accessibilityLabel("Daily limit: \(captionText)")
     }
 
-    private var clampedFraction: CGFloat {
-        let clamped: Double = min(max(fraction, 0), 1)
-        return CGFloat(clamped)
+    private var captionText: String {
+        var text = "\(percentText) of \(limitText)"
+        if let remainingText {
+            text += " · \(remainingText)"
+        }
+        return text
     }
 
     private var percentText: String {
         let percent: Double = fraction * 100
-        if percent >= 999 { return "999+" }
+        if percent >= 999 { return "999+%" }
         return String(format: "%.0f%%", percent)
+    }
+
+    private func fillWidth(in total: CGFloat) -> CGFloat {
+        let clamped: Double = min(max(fraction, 0), 1)
+        return max(3, total * CGFloat(clamped))
     }
 }
 
-// MARK: - Metric tile
+// MARK: - Grouped list chrome
 
-private struct MetricTile: View {
+/// System-settings-style inset group: subtle rounded fill around a column of
+/// rows separated by hairlines.
+private struct GroupCard<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            content
+        }
+        .background(Color.primary.opacity(0.045))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
+        )
+    }
+}
+
+private struct RowSeparator: View {
+    var body: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.06))
+            .frame(height: 1)
+            .padding(.leading, 10)
+            .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Metric row
+
+/// Label-left / value-right row; threshold rows add a "target …" caption and
+/// a thin progress gauge underneath.
+private struct MetricRow: View {
     let title: String
     let value: String
     var valueColor: Color? = nil
     var isWarning: Bool = false
     var warningLabel: String = "Above threshold"
     /// Optional configured-target caption, e.g. "target 2.0 s".
-    var detail: String? = nil
-    /// Optional progress toward the configured ceiling; drawn as a thin gauge
-    /// along the tile's bottom edge without affecting the tile's layout.
+    var target: String? = nil
+    /// Optional progress toward the configured ceiling.
     var progress: Double? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            HStack(spacing: 3) {
-                Text(value)
-                    .font(.system(size: 15, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(isWarning ? Color.orange : (valueColor ?? Color.primary))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.65)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(title)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                if let target {
+                    Text(target)
+                        .font(.system(size: 9))
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
                 if isWarning {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 8))
+                        .font(.system(size: 9))
                         .foregroundStyle(.orange)
                 }
-            }
-            Text(title)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            if let detail {
-                Text(detail)
-                    .font(.system(size: 9))
-                    .foregroundStyle(.tertiary)
+                Text(value)
+                    .font(.callout.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(isWarning ? Color.orange : (valueColor ?? Color.primary))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
             }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 7)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(isWarning ? Color.orange.opacity(0.12) : Color.primary.opacity(0.05))
-        )
-        .overlay(alignment: .bottom) {
             if let progress {
                 GaugeBar(fraction: progress)
-                    .padding(.horizontal, 5)
-                    .padding(.bottom, 3)
             }
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
     }
@@ -918,8 +975,8 @@ private struct MetricTile: View {
         if isWarning {
             label += ", \(warningLabel)"
         }
-        if let detail {
-            label += ", \(detail)"
+        if let target {
+            label += ", \(target)"
         }
         return label
     }
@@ -942,7 +999,7 @@ private struct GaugeBar: View {
                     .frame(width: fillWidth(in: proxy.size.width))
             }
         }
-        .frame(height: 2)
+        .frame(height: 3)
         .accessibilityHidden(true)
     }
 

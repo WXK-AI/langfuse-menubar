@@ -69,6 +69,28 @@ final class MetricsQueryBuilderTests: XCTestCase {
         XCTAssertEqual((object?["dimensions"] as? [Any])?.count, 0)
     }
 
+    func testUsageByModelQueryStructureAndJSON() throws {
+        let query = MetricsQueryBuilder.usageByModelQuery(from: from, to: to)
+
+        XCTAssertEqual(
+            query.metrics.map(\.measure),
+            ["totalCost", "inputTokens", "outputTokens", "totalTokens", "count"]
+        )
+        XCTAssertEqual(
+            query.metrics.map(\.aggregation),
+            ["sum", "sum", "sum", "sum", "count"]
+        )
+        XCTAssertEqual(query.dimensions.map(\.field), ["providedModelName"])
+        XCTAssertEqual(query.orderBy.first?.field, "sum_totalCost")
+        XCTAssertEqual(query.orderBy.first?.direction, "desc")
+        XCTAssertEqual(query.config.row_limit, 10)
+
+        let json = try MetricsQueryBuilder.encodeToJSONString(query)
+        let object = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
+        let metrics = object?["metrics"] as? [[String: Any]]
+        XCTAssertEqual(metrics?.count, 5)
+    }
+
     func testCostByModelQueryStructureAndJSON() throws {
         let query = MetricsQueryBuilder.costByModelQuery(from: from, to: to)
 

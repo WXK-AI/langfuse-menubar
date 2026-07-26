@@ -121,6 +121,12 @@ struct ModelCost: Equatable, Sendable, Identifiable {
     var id: String { name }
     let name: String
     let cost: Double
+    /// Per-model usage from the enriched models query; nil on servers that
+    /// only answer the legacy cost-only query.
+    var inputTokens: Double? = nil
+    var outputTokens: Double? = nil
+    var totalTokens: Double? = nil
+    var observationCount: Double? = nil
 }
 
 /// One daily total-cost point in the seven-day popover history.

@@ -951,7 +951,7 @@ final class AppModel: ObservableObject {
             if snapshot.refreshedAt == .distantPast {
                 return "—"
             }
-            return Formatters.formatCost(snapshot.todayCost, style: currencyDisplayStyle)
+            return Formatters.formatCost(resolvedTodayCost, style: currencyDisplayStyle)
         case .tokens:
             if snapshot.refreshedAt == .distantPast {
                 return "—"
@@ -967,11 +967,26 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Today's cost with empty days resolved: a successful fetch that found
+    /// zero observations is a real $0.00, not missing data ("—").
+    var resolvedTodayCost: Double? {
+        if let cost = snapshot.todayCost { return cost }
+        if let observations = snapshot.metrics.observationCount, observations == 0 { return 0 }
+        return nil
+    }
+
+    /// True when the last fetch succeeded and today simply has no usage yet.
+    var isTodayEmpty: Bool {
+        guard snapshot.refreshedAt != .distantPast else { return false }
+        guard let observations = snapshot.metrics.observationCount else { return false }
+        return observations == 0
+    }
+
     var costDisplay: String {
         if snapshot.refreshedAt == .distantPast {
             return "—"
         }
-        return Formatters.formatCost(snapshot.todayCost, style: currencyDisplayStyle)
+        return Formatters.formatCost(resolvedTodayCost, style: currencyDisplayStyle)
     }
 
     var tokensDisplay: String {
