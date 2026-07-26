@@ -1,20 +1,38 @@
 import SwiftUI
 import AppKit
 
+/// Menu-bar panel: a single hero number (today's cost) with a budget ring and a
+/// seven-day history, a dense grid of secondary metrics, top models with share
+/// bars, and a demoted metadata + toolbar footer.
+///
+/// Status is communicated twice on purpose: a compact capsule in the header
+/// carries the words, and the hero card's leading rail carries the color, so
+/// state is visible even when the capsule is out of the first glance.
+/// Transient conditions (stale data, offline, rate limiting, degraded
+/// compatibility, hard errors) render as tinted notice rows.
 struct PopoverView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.openSettings) private var openSettings
 
+    /// Day currently hovered in the seven-day chart (drives the chart readout).
+    @State private var hoveredDay: Date?
+
+    private static let popoverWidth: CGFloat = 320
+    private static let chartHeight: CGFloat = 42
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             header
-            Divider()
-            metrics
-            Divider()
-            actions
+            noticeStack
+            todayCard
+            metricsGrid
+            topModelsCard
+            footer
         }
-        .padding(14)
-        .frame(width: 300)
+        .padding(.horizontal, 14)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+        .frame(width: Self.popoverWidth)
         .onAppear {
             if !model.hasCompletedOnboarding {
                 showSettings()
@@ -22,261 +40,547 @@ struct PopoverView: View {
         }
     }
 
+    // MARK: - Header
+
     private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(model.connection.displayName)
-                    .font(.headline)
-                Spacer()
-                statusBadge
-            }
-            if model.hasAnyThresholdWarning {
-                Label("Above threshold", systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .accessibilityLabel("Warning: one or more metrics are above threshold")
-            }
-            if model.isStale {
-                Text("Showing last successful data (stale)")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-            }
-            if case .offline = model.status {
-                Text(ConnectionStatus.offline.label)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            if let caption = model.rateLimitCaption {
-                Text(caption)
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-            }
-            if let caption = model.compatibilityDegradedCaption {
-                Text(caption)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if case .error(let message) = model.status, !model.isStale || model.snapshot.refreshedAt == .distantPast {
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        HStack(spacing: 6) {
+            Image("MenuBarIcon")
+                .renderingMode(.template)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 13, height: 13)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+
+            Text(model.connection.displayName)
+                .font(.headline)
+                .lineLimit(1)
+                .truncationMode(.tail)
+
+            Spacer(minLength: 8)
+
+            StatusChip(status: model.status)
         }
-        .accessibilityElement(children: .combine)
     }
 
+    // MARK: - Notices
+
+    /// Tinted, icon-led rows replacing the old stack of plain caption lines.
     @ViewBuilder
-    private var statusBadge: some View {
-        switch model.status {
-        case .loading:
-            ProgressView()
-                .controlSize(.small)
-                .accessibilityLabel("Refreshing")
-        case .ok:
-            Label("OK", systemImage: "checkmark.circle.fill")
-                .labelStyle(.iconOnly)
-                .foregroundStyle(.green)
-                .accessibilityLabel(ConnectionStatus.ok.label)
-        case .error:
-            Label("Error", systemImage: "exclamationmark.triangle.fill")
-                .labelStyle(.iconOnly)
-                .foregroundStyle(.orange)
-                .accessibilityLabel("Error")
-        case .offline:
-            Label(ConnectionStatus.offline.label, systemImage: ConnectionStatus.offline.systemImage)
-                .labelStyle(.iconOnly)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel(ConnectionStatus.offline.label)
-        case .rateLimited:
-            Label("Rate limited", systemImage: "clock.badge.exclamationmark")
-                .labelStyle(.iconOnly)
-                .foregroundStyle(.orange)
-                .accessibilityLabel("Rate limited")
-        case .idle:
-            Label("Idle", systemImage: "circle")
-                .labelStyle(.iconOnly)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel("Idle")
+    private var noticeStack: some View {
+        let items = notices
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(items) { notice in
+                    NoticeRow(notice: notice)
+                }
+            }
         }
     }
 
-    private var metrics: some View {
+    private var notices: [PopoverNotice] {
+        var result: [PopoverNotice] = []
+
+        // Hard error text stays suppressed while stale data is still on screen,
+        // matching the previous behaviour (the capsule keeps signalling it, and
+        // its tooltip / accessibility label carry the full message).
+        if case .error(let message) = model.status,
+           !model.isStale || model.snapshot.refreshedAt == .distantPast {
+            result.append(
+                PopoverNotice(icon: "exclamationmark.octagon.fill", text: message, role: .critical)
+            )
+        }
+
+        if model.hasAnyThresholdWarning {
+            result.append(
+                PopoverNotice(
+                    icon: "exclamationmark.triangle.fill",
+                    text: "Above threshold: " + breachedThresholdNames.joined(separator: ", "),
+                    role: .caution
+                )
+            )
+        }
+
+        if model.isStale {
+            result.append(
+                PopoverNotice(
+                    icon: "clock.arrow.circlepath",
+                    text: "Showing last successful data (stale)",
+                    role: .caution
+                )
+            )
+        }
+
+        if case .offline = model.status {
+            result.append(
+                PopoverNotice(
+                    icon: ConnectionStatus.offline.systemImage,
+                    text: ConnectionStatus.offline.label,
+                    role: .info
+                )
+            )
+        }
+
+        if let caption = model.rateLimitCaption {
+            result.append(PopoverNotice(icon: "hourglass", text: caption, role: .caution))
+        }
+
+        if let caption = model.compatibilityDegradedCaption {
+            result.append(PopoverNotice(icon: "info.circle", text: caption, role: .info))
+        }
+
+        return result
+    }
+
+    private var breachedThresholdNames: [String] {
         let warnings = model.thresholdWarnings
-        return VStack(alignment: .leading, spacing: 8) {
-            metricRow(
-                title: "Today's cost",
-                value: model.costDisplay,
-                emphasized: true,
-                isWarning: warnings.costBreached,
-                warningLabel: "Cost above threshold"
-            )
-            metricRow(title: "Tokens", value: model.tokensDisplay, emphasized: false)
-            metricRow(title: "Observations", value: model.observationsDisplay, emphasized: false)
-            metricRow(title: "Avg latency", value: model.avgLatencyDisplay, emphasized: false)
-            metricRow(
-                title: "P95 latency",
-                value: model.p95LatencyDisplay,
-                emphasized: false,
-                isWarning: warnings.p95Breached,
-                warningLabel: "P95 latency above threshold"
-            )
-            metricRow(
-                title: "Errors",
-                value: model.errorCountDisplay,
-                emphasized: false,
-                valueColor: model.hasErrors ? Color.red : nil
-            )
-            metricRow(
-                title: "Error rate",
-                value: model.errorRateDisplay,
-                emphasized: false,
-                isWarning: warnings.errorRateBreached,
-                warningLabel: "Error rate above threshold"
-            )
+        var names: [String] = []
+        if warnings.costBreached { names.append("Cost") }
+        if warnings.p95Breached { names.append("P95 latency") }
+        if warnings.errorRateBreached { names.append("Error rate") }
+        return names
+    }
 
-            if !model.snapshot.metrics.sparkline.isEmpty {
-                sparklineSection
-            }
+    // MARK: - Today (hero + budget ring + seven-day history)
 
-            if !model.snapshot.metrics.topModels.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Top models")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    ForEach(Array(model.snapshot.metrics.topModels.enumerated()), id: \.element.id) { index, item in
-                        HStack(spacing: 6) {
-                            Text("\(index + 1).")
-                                .foregroundStyle(.secondary)
-                                .frame(width: 16, alignment: .leading)
-                            Text(item.name)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Spacer(minLength: 8)
-                            Text(model.formatModelCost(item.cost))
-                                .font(.body.monospacedDigit())
+    private var todayCard: some View {
+        let warnings = model.thresholdWarnings
+        return HStack(spacing: 0) {
+            Rectangle()
+                .fill(model.status.tint.opacity(0.75))
+                .frame(width: 3)
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Today's cost")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        Text(model.costDisplay)
+                            .font(.system(size: 30, weight: .semibold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(warnings.costBreached ? Color.orange : Color.primary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+
+                        if let delta = deltaVsYesterday {
+                            HStack(spacing: 3) {
+                                Image(systemName: delta.symbol)
+                                    .font(.system(size: 9, weight: .bold))
+                                Text(delta.text)
+                                    .font(.caption2)
+                            }
+                            .foregroundStyle(.secondary)
+                            .padding(.top, 2)
                         }
-                        .accessibilityLabel("Model \(index + 1): \(item.name), \(model.formatModelCost(item.cost))")
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(heroAccessibilityLabel(breached: warnings.costBreached))
+
+                    Spacer(minLength: 0)
+
+                    if let fraction = budgetFraction {
+                        BudgetRing(
+                            fraction: fraction,
+                            breached: warnings.costBreached,
+                            limitText: budgetLimitText
+                        )
                     }
                 }
-                .padding(.top, 2)
-            }
 
-            metricRow(title: "Last activity", value: model.lastActivityDisplay, emphasized: false)
-            metricRow(title: "Last refresh", value: model.lastRefreshDisplay, emphasized: false)
-        }
-    }
-
-    /// Seven-day daily-cost bar chart. Hidden entirely when no sparkline data.
-    private var sparklineSection: some View {
-        let points = model.snapshot.metrics.sparkline
-        let costs = points.map(\.cost)
-        let maxCost = costs.compactMap { $0 }.max() ?? 0
-
-        return VStack(alignment: .leading, spacing: 4) {
-            Text("Last 7 days")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            HStack(alignment: .bottom, spacing: 4) {
-                ForEach(points) { point in
-                    let cost = point.cost ?? 0
-                    let isToday = Calendar.current.isDateInToday(point.day)
-                    let height: CGFloat = {
-                        guard maxCost > 0, cost > 0 else { return 2 }
-                        return max(4, CGFloat(cost / maxCost) * 24)
-                    }()
-                    RoundedRectangle(cornerRadius: 1.5)
-                        .fill(isToday ? Color.accentColor : Color.secondary.opacity(0.55))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: height)
+                if !model.snapshot.metrics.sparkline.isEmpty {
+                    sparklineSection
                 }
             }
-            .frame(height: 26)
+            .padding(12)
         }
-        .padding(.top, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(cardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func heroAccessibilityLabel(breached: Bool) -> String {
+        var label = "Today's cost: \(model.costDisplay)"
+        if breached {
+            label += ", above threshold"
+        }
+        if let delta = deltaVsYesterday {
+            label += ", \(delta.text)"
+        }
+        return label
+    }
+
+    /// Fraction of the configured daily cost threshold used so far
+    /// (`nil` when no threshold is set or nothing has been fetched yet).
+    private var budgetFraction: Double? {
+        guard model.snapshot.refreshedAt != .distantPast else { return nil }
+        guard let limit = model.dailyCostWarning, limit > 0 else { return nil }
+        guard let cost = model.snapshot.todayCost, cost.isFinite else { return nil }
+        return cost / limit
+    }
+
+    private var budgetLimitText: String {
+        Formatters.formatCost(model.dailyCostWarning, style: model.currencyDisplayStyle)
+    }
+
+    /// Day-over-day change derived from the seven-day history. Days are matched
+    /// by calendar date, not array position: the sparkline is only "oldest
+    /// first when available" and may omit days.
+    private var deltaVsYesterday: (symbol: String, text: String)? {
+        guard model.snapshot.refreshedAt != .distantPast else { return nil }
+        let points = model.snapshot.metrics.sparkline
+        let calendar = Calendar.current
+        guard let previous = points.last(where: { calendar.isDateInYesterday($0.day) })?.cost,
+              previous > 0 else { return nil }
+        let chartToday = points.last(where: { calendar.isDateInToday($0.day) })?.cost
+        guard let today = model.snapshot.todayCost ?? chartToday, today.isFinite else { return nil }
+
+        let change: Double = (today - previous) / previous
+        let percent: Double = abs(change) * 100
+        if percent < 0.5 {
+            return ("arrow.right", "Flat vs yesterday")
+        }
+        let rounded: String = percent >= 999 ? "999+" : String(format: "%.0f", percent)
+        let symbol: String = change >= 0 ? "arrow.up.right" : "arrow.down.right"
+        return (symbol, "\(rounded)% vs yesterday")
+    }
+
+    // MARK: - Seven-day chart
+
+    private var sparklineSection: some View {
+        let points: [DailyCostPoint] = model.snapshot.metrics.sparkline
+        let known: [Double] = points.compactMap { $0.cost }
+        let barMax: Double = known.max() ?? 0
+        let scale: Double = Self.chartScale(barMax: barMax, threshold: model.dailyCostWarning)
+        let thresholdOffset: CGFloat? = Self.thresholdOffset(
+            barMax: barMax,
+            scale: scale,
+            threshold: model.dailyCostWarning
+        )
+
+        let total: Double = known.reduce(0, +)
+        let totalText: String = known.isEmpty
+            ? "—"
+            : Formatters.formatCost(total, style: model.currencyDisplayStyle)
+
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Text("Last 7 days")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+
+                if thresholdOffset != nil, hoveredDay == nil {
+                    HStack(spacing: 3) {
+                        Rectangle()
+                            .fill(Color.orange.opacity(0.6))
+                            .frame(width: 10, height: 1)
+                        Text("limit \(budgetLimitText)")
+                            .font(.system(size: 9))
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                    }
+                    .accessibilityHidden(true)
+                }
+
+                Spacer(minLength: 8)
+                Text(chartReadout(points: points, totalText: totalText))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(hoveredDay == nil ? Color.secondary : Color.primary)
+                    .lineLimit(1)
+            }
+
+            ZStack(alignment: .bottom) {
+                HStack(alignment: .bottom, spacing: 4) {
+                    ForEach(points) { point in
+                        barCell(point: point, scale: scale)
+                    }
+                }
+                if let offset = thresholdOffset {
+                    Rectangle()
+                        .fill(Color.orange.opacity(0.45))
+                        .frame(height: 1)
+                        .offset(y: -offset)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(height: Self.chartHeight)
+
+            HStack(spacing: 4) {
+                ForEach(points) { point in
+                    Text(Self.veryShortWeekday(point.day))
+                        .font(.system(size: 9))
+                        .foregroundStyle(dayLabelColor(for: point))
+                        .frame(maxWidth: .infinity)
+                }
+            }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(sparklineAccessibilityLabel(points: points))
     }
 
+    private func barCell(point: DailyCostPoint, scale: Double) -> some View {
+        let cost: Double = point.cost ?? 0
+        let isToday: Bool = Calendar.current.isDateInToday(point.day)
+        let isHovered: Bool = hoveredDay == point.day
+        let barHeight: CGFloat = Self.barHeight(cost: cost, scale: scale)
+        let fill: Color = Self.barColor(
+            cost: cost,
+            threshold: model.dailyCostWarning,
+            isToday: isToday,
+            isHovered: isHovered
+        )
+        let dim: Bool = !isHovered && hoveredDay != nil
+
+        return ZStack(alignment: .bottom) {
+            Rectangle()
+                .fill(Color.clear)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(fill)
+                .frame(height: barHeight)
+                .opacity(dim ? 0.55 : 1)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onHover { inside in
+            if inside {
+                hoveredDay = point.day
+            } else if hoveredDay == point.day {
+                hoveredDay = nil
+            }
+        }
+    }
+
+    private func chartReadout(points: [DailyCostPoint], totalText: String) -> String {
+        if let day = hoveredDay, let point = points.first(where: { $0.day == day }) {
+            let cost = Formatters.formatCost(point.cost, style: model.currencyDisplayStyle)
+            return "\(Self.shortDay(point.day)) · \(cost)"
+        }
+        return "7-day \(totalText)"
+    }
+
     private func sparklineAccessibilityLabel(points: [DailyCostPoint]) -> String {
         let values = points
-            .map { Formatters.formatCost($0.cost, style: model.currencyDisplayStyle) }
+            .map { point in
+                let cost = Formatters.formatCost(point.cost, style: model.currencyDisplayStyle)
+                return "\(Self.shortDay(point.day)) \(cost)"
+            }
             .joined(separator: ", ")
-        return "Daily cost, last 7 days: \(values)"
+        var label = "Daily cost, last 7 days: \(values)"
+        if let limit = model.dailyCostWarning, limit > 0 {
+            label += ". Threshold \(budgetLimitText)"
+        }
+        return label
     }
 
-    private func metricRow(
-        title: String,
-        value: String,
-        emphasized: Bool,
-        valueColor: Color? = nil,
-        isWarning: Bool = false,
-        warningLabel: String = "Above threshold"
-    ) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(title)
-                .foregroundStyle(.secondary)
+    // MARK: - Secondary metrics grid
+
+    private var metricsGrid: some View {
+        let warnings = model.thresholdWarnings
+        return VStack(spacing: 6) {
+            HStack(spacing: 6) {
+                MetricTile(title: "Tokens", value: model.tokensDisplay)
+                MetricTile(title: "Observations", value: model.observationsDisplay)
+                MetricTile(
+                    title: "Errors",
+                    value: model.errorCountDisplay,
+                    valueColor: model.hasErrors ? Color.red : nil
+                )
+            }
+            HStack(spacing: 6) {
+                MetricTile(title: "Avg latency", value: model.avgLatencyDisplay)
+                MetricTile(
+                    title: "P95 latency",
+                    value: model.p95LatencyDisplay,
+                    isWarning: warnings.p95Breached,
+                    warningLabel: "P95 latency above threshold",
+                    detail: p95TargetText,
+                    progress: thresholdProgress(
+                        value: model.snapshot.metrics.p95LatencyMs,
+                        threshold: model.p95LatencyWarningMs
+                    )
+                )
+                MetricTile(
+                    title: "Error rate",
+                    value: model.errorRateDisplay,
+                    isWarning: warnings.errorRateBreached,
+                    warningLabel: "Error rate above threshold",
+                    detail: errorRateTargetText,
+                    progress: thresholdProgress(
+                        value: model.snapshot.metrics.errorRate,
+                        threshold: model.errorRateWarning
+                    )
+                )
+            }
+        }
+    }
+
+    private var p95TargetText: String? {
+        model.p95LatencyWarningMs.map { "target \(Formatters.formatLatencyMs($0))" }
+    }
+
+    private var errorRateTargetText: String? {
+        // `errorRateWarning` is a fraction in 0...1; formatPercent expects the same.
+        model.errorRateWarning.map { "target \(Formatters.formatPercent($0))" }
+    }
+
+    /// Progress toward a configured ceiling (`nil` hides the tile gauge).
+    private func thresholdProgress(value: Double?, threshold: Double?) -> Double? {
+        guard model.snapshot.refreshedAt != .distantPast else { return nil }
+        guard let threshold, threshold > 0, let value, value.isFinite else { return nil }
+        return value / threshold
+    }
+
+    // MARK: - Top models
+
+    @ViewBuilder
+    private var topModelsCard: some View {
+        let items = model.snapshot.metrics.topModels
+        if !items.isEmpty {
+            let maxCost = items.map { $0.cost }.max() ?? 0
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Top models")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.isHeader)
+
+                ForEach(Array(items.enumerated()), id: \.element.id) { entry in
+                    modelRow(
+                        index: entry.offset,
+                        item: entry.element,
+                        fraction: maxCost > 0 ? entry.element.cost / maxCost : 0
+                    )
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(cardBackground)
+        }
+    }
+
+    /// One line per model; the cost share is drawn as a proportional fill
+    /// behind the row rather than as a separate bar, so each model costs a
+    /// single line of height.
+    private func modelRow(index: Int, item: ModelCost, fraction: Double) -> some View {
+        HStack(spacing: 6) {
+            Text("\(index + 1)")
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.tertiary)
+                .frame(width: 9, alignment: .leading)
+            Text(item.name)
+                .font(.callout)
+                .lineLimit(1)
+                .truncationMode(.middle)
             Spacer(minLength: 8)
-            if isWarning {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .imageScale(.small)
-                    .foregroundStyle(.orange)
-                    .accessibilityHidden(true)
-            }
-            Text(value)
-                .font(emphasized ? .title3.weight(.semibold).monospacedDigit() : .body.monospacedDigit())
-                .foregroundStyle(valueColor ?? Color.primary)
+            Text(model.formatModelCost(item.cost))
+                .font(.callout.monospacedDigit())
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(
-            isWarning
-                ? "\(title): \(value), \(warningLabel)"
-                : "\(title): \(value)"
-        )
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(alignment: .leading) {
+            GeometryReader { proxy in
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.13))
+                    .frame(width: Self.shareWidth(fraction: fraction, in: proxy.size.width))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Model \(index + 1): \(item.name), \(model.formatModelCost(item.cost))")
     }
 
-    private var actions: some View {
-        VStack(spacing: 6) {
-            Button {
-                model.refresh()
-            } label: {
-                Label("Refresh", systemImage: "arrow.clockwise")
-                    .frame(maxWidth: .infinity)
+    private static func shareWidth(fraction: Double, in total: CGFloat) -> CGFloat {
+        let clamped: Double = min(max(fraction, 0), 1)
+        return max(2, total * CGFloat(clamped))
+    }
+
+    // MARK: - Footer
+
+    private var footer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                metaRow(title: "Last activity", value: model.lastActivityDisplay)
+                metaRow(title: "Last refresh", value: model.lastRefreshDisplay)
             }
-            .buttonStyle(.bordered)
-            .disabled({
-                if case .loading = model.status { return true }
-                // Manual refresh is allowed while rate-limited (may extend pause if still 429).
-                return false
-            }())
-            .keyboardShortcut("r", modifiers: .command)
 
-            Button {
-                model.openLangfuseInBrowser()
-            } label: {
-                Label("Open Langfuse", systemImage: "safari")
-                    .frame(maxWidth: .infinity)
+            Divider()
+
+            HStack(spacing: 6) {
+                FooterButton(
+                    title: "Refresh",
+                    systemImage: "arrow.clockwise",
+                    help: "Refresh now (⌘R)",
+                    accessibilityText: "Refresh",
+                    shortcut: "r",
+                    isDisabled: isLoading,
+                    action: { model.refresh() }
+                )
+                FooterButton(
+                    title: "Open Langfuse",
+                    systemImage: "safari",
+                    help: "Open Langfuse in your browser",
+                    accessibilityText: "Open Langfuse",
+                    shortcut: nil,
+                    isDisabled: false,
+                    action: { model.openLangfuseInBrowser() }
+                )
+
+                Spacer(minLength: 0)
+
+                FooterButton(
+                    title: nil,
+                    systemImage: "gearshape",
+                    help: "Settings… (⌘,)",
+                    accessibilityText: "Settings",
+                    shortcut: ",",
+                    isDisabled: false,
+                    action: { showSettings() }
+                )
+                FooterButton(
+                    title: nil,
+                    systemImage: "power",
+                    help: "Quit (⌘Q)",
+                    accessibilityText: "Quit",
+                    shortcut: "q",
+                    isDisabled: false,
+                    action: { model.quit() }
+                )
             }
-            .buttonStyle(.bordered)
-
-            HStack(spacing: 8) {
-                Button("Settings…") {
-                    showSettings()
-                }
-                .keyboardShortcut(",", modifiers: .command)
-
-                Spacer()
-
-                Button("Quit") {
-                    model.quit()
-                }
-                .keyboardShortcut("q", modifiers: .command)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .padding(.top, 2)
         }
+    }
+
+    private func metaRow(title: String, value: String) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+            Spacer(minLength: 8)
+            Text(value)
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title): \(value)")
+    }
+
+    // MARK: - Shared chrome & helpers
+
+    private var cardBackground: some View {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(Color.primary.opacity(0.05))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
+            )
+    }
+
+    private var isLoading: Bool {
+        if case .loading = model.status { return true }
+        // Manual refresh stays enabled while rate-limited (may extend the pause if still 429).
+        return false
     }
 
     private func showSettings() {
@@ -285,5 +589,420 @@ struct PopoverView: View {
         DispatchQueue.main.async {
             NSApp.activate(ignoringOtherApps: true)
         }
+    }
+
+    private func dayLabelColor(for point: DailyCostPoint) -> Color {
+        if Calendar.current.isDateInToday(point.day) { return Color.accentColor }
+        if hoveredDay == point.day { return Color.secondary }
+        return Color.secondary.opacity(0.55)
+    }
+
+    /// Chart y-scale: the tallest bar, stretched to include a nearby threshold.
+    /// A far-away threshold is ignored so the bars keep their resolution.
+    private static func chartScale(barMax: Double, threshold: Double?) -> Double {
+        guard barMax > 0, let threshold = threshold, threshold > 0 else { return barMax }
+        let capped: Double = min(threshold, barMax * 1.5)
+        return max(barMax, capped)
+    }
+
+    /// Height, above the baseline, of the threshold rule (`nil` = off-chart).
+    /// Clamped one point below the top so a threshold equal to the scale stays visible.
+    private static func thresholdOffset(barMax: Double, scale: Double, threshold: Double?) -> CGFloat? {
+        guard barMax > 0, scale > 0, let threshold = threshold, threshold > 0, threshold <= scale else {
+            return nil
+        }
+        let ratio: Double = threshold / scale
+        return min(chartHeight * CGFloat(ratio), chartHeight - 1)
+    }
+
+    private static func barHeight(cost: Double, scale: Double) -> CGFloat {
+        guard scale > 0, cost > 0 else { return 2 }
+        let ratio: Double = cost / scale
+        let raw: CGFloat = CGFloat(ratio) * chartHeight
+        let floored: CGFloat = max(3, raw)
+        return min(chartHeight, floored)
+    }
+
+    private static func barColor(cost: Double, threshold: Double?, isToday: Bool, isHovered: Bool) -> Color {
+        if let threshold, threshold > 0, cost >= threshold {
+            return Color.orange
+        }
+        if isToday { return Color.accentColor }
+        if isHovered { return Color.accentColor.opacity(0.65) }
+        return Color.secondary.opacity(0.45)
+    }
+
+    private static func veryShortWeekday(_ date: Date) -> String {
+        let calendar = Calendar.current
+        let index = calendar.component(.weekday, from: date) - 1
+        let symbols = calendar.veryShortWeekdaySymbols
+        guard index >= 0, index < symbols.count else { return "" }
+        return symbols[index]
+    }
+
+    private static func shortDay(_ date: Date) -> String {
+        shortDayFormatter.string(from: date)
+    }
+
+    private static let shortDayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.setLocalizedDateFormatFromTemplate("EEEd")
+        return formatter
+    }()
+}
+
+// MARK: - Status tint
+
+private extension ConnectionStatus {
+    /// Shared accent for the header capsule and the hero card's leading rail.
+    var tint: Color {
+        switch self {
+        case .ok: return .green
+        case .loading: return .accentColor
+        case .error: return .red
+        case .rateLimited: return .orange
+        case .offline, .idle: return .secondary
+        }
+    }
+}
+
+// MARK: - Status capsule
+
+/// One compact, tinted capsule that carries the whole connection status,
+/// including the indeterminate spinner while refreshing.
+private struct StatusChip: View {
+    let status: ConnectionStatus
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if isLoading {
+                ProgressView()
+                    .controlSize(.mini)
+                    .accessibilityHidden(true)
+            } else {
+                Image(systemName: status.systemImage)
+                    .font(.system(size: 9, weight: .bold))
+            }
+            Text(shortText)
+                .font(.caption2.weight(.medium))
+                .lineLimit(1)
+        }
+        .foregroundStyle(status.tint)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(
+            Capsule(style: .continuous)
+                .fill(fill)
+        )
+        .help(status.label)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText)
+    }
+
+    private var isLoading: Bool {
+        if case .loading = status { return true }
+        return false
+    }
+
+    private var shortText: String {
+        switch status {
+        case .idle: return "Idle"
+        case .loading: return "Refreshing"
+        case .ok: return "Connected"
+        case .error: return "Error"
+        case .offline: return "Offline"
+        case .rateLimited: return "Rate limited"
+        }
+    }
+
+    private var fill: Color {
+        switch status {
+        case .ok: return Color.green.opacity(0.14)
+        case .loading: return Color.accentColor.opacity(0.14)
+        case .error: return Color.red.opacity(0.14)
+        case .rateLimited: return Color.orange.opacity(0.16)
+        case .offline, .idle: return Color.primary.opacity(0.07)
+        }
+    }
+
+    private var accessibilityText: String {
+        if case .error(let message) = status {
+            return "Status: Error, \(message)"
+        }
+        return "Status: \(status.label)"
+    }
+}
+
+// MARK: - Notices
+
+private enum NoticeRole {
+    case critical
+    case caution
+    case info
+
+    var tint: Color {
+        switch self {
+        case .critical: return .red
+        case .caution: return .orange
+        case .info: return .secondary
+        }
+    }
+
+    var fill: Color {
+        switch self {
+        case .critical: return Color.red.opacity(0.10)
+        case .caution: return Color.orange.opacity(0.12)
+        case .info: return Color.primary.opacity(0.05)
+        }
+    }
+
+    var textColor: Color {
+        switch self {
+        case .critical, .caution: return .primary
+        case .info: return .secondary
+        }
+    }
+
+    var accessibilityPrefix: String {
+        switch self {
+        case .critical: return "Error"
+        case .caution: return "Warning"
+        case .info: return "Note"
+        }
+    }
+}
+
+private struct PopoverNotice: Identifiable {
+    let icon: String
+    let text: String
+    let role: NoticeRole
+
+    var id: String { icon + text }
+}
+
+private struct NoticeRow: View {
+    let notice: PopoverNotice
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 6) {
+            Image(systemName: notice.icon)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(notice.role.tint)
+                .padding(.top, 1)
+            Text(notice.text)
+                .font(.caption)
+                .foregroundStyle(notice.role.textColor)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(notice.role.fill)
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(notice.role.accessibilityPrefix): \(notice.text)")
+    }
+}
+
+// MARK: - Budget ring
+
+/// Progress toward the optional daily cost threshold.
+private struct BudgetRing: View {
+    let fraction: Double
+    let breached: Bool
+    let limitText: String
+
+    var body: some View {
+        VStack(spacing: 3) {
+            ZStack {
+                Circle()
+                    .stroke(Color.primary.opacity(0.10), lineWidth: 4)
+                Circle()
+                    .trim(from: 0, to: clampedFraction)
+                    .stroke(
+                        breached ? Color.orange : Color.accentColor,
+                        style: StrokeStyle(lineWidth: 4, lineCap: .round)
+                    )
+                    .rotationEffect(.degrees(-90))
+                Text(percentText)
+                    .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            .frame(width: 38, height: 38)
+
+            Text("of \(limitText)")
+                .font(.system(size: 9))
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Daily budget used: \(percentText) of \(limitText) threshold")
+    }
+
+    private var clampedFraction: CGFloat {
+        let clamped: Double = min(max(fraction, 0), 1)
+        return CGFloat(clamped)
+    }
+
+    private var percentText: String {
+        let percent: Double = fraction * 100
+        if percent >= 999 { return "999+" }
+        return String(format: "%.0f%%", percent)
+    }
+}
+
+// MARK: - Metric tile
+
+private struct MetricTile: View {
+    let title: String
+    let value: String
+    var valueColor: Color? = nil
+    var isWarning: Bool = false
+    var warningLabel: String = "Above threshold"
+    /// Optional configured-target caption, e.g. "target 2.0 s".
+    var detail: String? = nil
+    /// Optional progress toward the configured ceiling; drawn as a thin gauge
+    /// along the tile's bottom edge without affecting the tile's layout.
+    var progress: Double? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 3) {
+                Text(value)
+                    .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(isWarning ? Color.orange : (valueColor ?? Color.primary))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                if isWarning {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 8))
+                        .foregroundStyle(.orange)
+                }
+            }
+            Text(title)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            if let detail {
+                Text(detail)
+                    .font(.system(size: 9))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 7)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(isWarning ? Color.orange.opacity(0.12) : Color.primary.opacity(0.05))
+        )
+        .overlay(alignment: .bottom) {
+            if let progress {
+                GaugeBar(fraction: progress)
+                    .padding(.horizontal, 5)
+                    .padding(.bottom, 3)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText)
+    }
+
+    private var accessibilityText: String {
+        var label = "\(title): \(value)"
+        if isWarning {
+            label += ", \(warningLabel)"
+        }
+        if let detail {
+            label += ", \(detail)"
+        }
+        return label
+    }
+}
+
+// MARK: - Threshold gauge
+
+/// Thin capsule pair showing progress toward a configured ceiling; turns
+/// orange once the ceiling is reached.
+private struct GaugeBar: View {
+    let fraction: Double
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule(style: .continuous)
+                    .fill(Color.primary.opacity(0.08))
+                Capsule(style: .continuous)
+                    .fill(fraction >= 1 ? Color.orange : Color.accentColor.opacity(0.55))
+                    .frame(width: fillWidth(in: proxy.size.width))
+            }
+        }
+        .frame(height: 2)
+        .accessibilityHidden(true)
+    }
+
+    private func fillWidth(in total: CGFloat) -> CGFloat {
+        let clamped: Double = min(max(fraction, 0), 1)
+        return max(2, total * CGFloat(clamped))
+    }
+}
+
+// MARK: - Footer button
+
+/// Toolbar-style chip: plain button with a hover highlight, tooltip and an
+/// explicit accessibility label so icon-only actions stay discoverable.
+private struct FooterButton: View {
+    let title: String?
+    let systemImage: String
+    let help: String
+    let accessibilityText: String
+    let shortcut: KeyEquivalent?
+    let isDisabled: Bool
+    let action: () -> Void
+
+    @State private var isHovering = false
+
+    var body: some View {
+        if let shortcut = shortcut {
+            button.keyboardShortcut(shortcut, modifiers: .command)
+        } else {
+            button
+        }
+    }
+
+    @ViewBuilder
+    private var button: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 11, weight: .semibold))
+                if let title = title {
+                    Text(title)
+                        .font(.caption)
+                        .lineLimit(1)
+                }
+            }
+            .frame(height: 15)
+            .padding(.horizontal, title == nil ? 8 : 9)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.primary.opacity(isHovering && !isDisabled ? 0.12 : 0.06))
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .opacity(isDisabled ? 0.45 : 1)
+        .onHover { hovering in
+            isHovering = hovering
+        }
+        .help(help)
+        .accessibilityLabel(accessibilityText)
     }
 }
