@@ -200,7 +200,9 @@ struct PopoverView: View {
     }
 
     private func sparklineAccessibilityLabel(points: [DailyCostPoint]) -> String {
-        let values = points.map { Formatters.formatCost($0.cost) }.joined(separator: ", ")
+        let values = points
+            .map { Formatters.formatCost($0.cost, style: model.currencyDisplayStyle) }
+            .joined(separator: ", ")
         return "Daily cost, last 7 days: \(values)"
     }
 

@@ -16,7 +16,10 @@ struct LangfuseMenubarApp: App {
                     .renderingMode(.template)
                     .accessibilityLabel("Langfuse")
             } else {
-                Text(verbatim: nativeMenuBarTitle)
+                // MenuBarExtra keeps the width it measured for the previous title, which
+                // truncates a longer one; `fixedSize` plus a title-keyed identity forces
+                // the status item to measure the new text.
+                Text(nativeMenuBarTitle)
                     .monospacedDigit()
                     .fixedSize()
                     .id(nativeMenuBarTitle)

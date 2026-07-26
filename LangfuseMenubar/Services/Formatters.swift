@@ -2,51 +2,27 @@ import Foundation
 
 enum Formatters {
     /// USD amount with presentation style. No currency conversion — API values are always USD.
-    static func formatCost(
-        _ value: Double?,
-        style: CurrencyDisplayStyle = .symbol,
-        placeholder: String = "—"
-    ) -> String {
-        guard let value else { return placeholder }
-        switch style {
-        case .symbol:
-            return currencyFormatter.string(from: NSNumber(value: value))
-                ?? String(format: "$%.2f", value)
-        case .code:
-            // Explicit USD code; keep two decimal places and a stable "USD 1.42" shape.
-            let absValue = abs(value)
-            let sign = value < 0 ? "-" : ""
-            return String(format: "%@USD %.2f", sign, absValue)
-        }
-    }
-
-    static func formatCostDecimal(
-        _ value: Decimal?,
-        style: CurrencyDisplayStyle = .symbol,
-        placeholder: String = "—"
-    ) -> String {
-        guard let value else { return placeholder }
-        return formatCost((value as NSDecimalNumber).doubleValue, style: style, placeholder: placeholder)
-    }
-
-    /// Compact, locale-independent USD text for the constrained menu-bar label.
     ///
-    /// The popover keeps using `formatCost`, which follows the user's locale.
-    /// Keeping the status-item title to plain printable characters avoids invisible
-    /// locale spacing/direction marks and gives it a predictable intrinsic width.
-    static func formatMenuBarCost(
+    /// Rendering does not follow the user's locale. Amounts are always USD, and the menu-bar
+    /// label reuses this text: locale currency formats can carry invisible spacing or direction
+    /// marks, which give the status item an unpredictable intrinsic width.
+    static func formatCost(
         _ value: Double?,
         style: CurrencyDisplayStyle = .symbol,
         placeholder: String = "—"
     ) -> String {
         guard let value, value.isFinite else { return placeholder }
         let magnitude = abs(value)
-        let sign = value < 0 ? "-" : ""
+        // `amountFormatter` rounds half a cent up, so anything below that prints as "0.00":
+        // drop the sign there rather than rendering -0.004 as "-$0.00".
+        let sign = value < 0 && magnitude >= 0.005 ? "-" : ""
+        let amount = amountFormatter.string(from: NSNumber(value: magnitude))
+            ?? String(format: "%.2f", magnitude)
         switch style {
         case .symbol:
-            return String(format: "%@$%.2f", sign, magnitude)
+            return sign + "$" + amount
         case .code:
-            return String(format: "%@USD %.2f", sign, magnitude)
+            return sign + "USD " + amount
         }
     }
 
@@ -110,12 +86,25 @@ enum Formatters {
         return absoluteTimeFormatter.string(from: date)
     }
 
-    private static let currencyFormatter: NumberFormatter = {
+    /// The locale `amountFormatter` is pinned to. Read by tests: without the pin the formatter
+    /// falls back to `Locale.current`, which still looks right on a US machine and wrong elsewhere.
+    static var amountFormatterLocale: Locale { amountFormatter.locale }
+
+    /// Grouped two-decimal amount ("12,345.67"). The pinned locale is what does the work — it
+    /// forces Latin digits and 3-3-3 grouping, where hi_IN would give "12,34,567.89" and ar_EG
+    /// Arabic-Indic digits. The explicit separators only keep that shape if the locale data shifts.
+    private static let amountFormatter: NumberFormatter = {
         let f = NumberFormatter()
-        f.numberStyle = .currency
-        f.currencyCode = "USD"
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.numberStyle = .decimal
+        f.usesGroupingSeparator = true
+        f.groupingSeparator = ","
+        f.groupingSize = 3
+        f.decimalSeparator = "."
         f.minimumFractionDigits = 2
         f.maximumFractionDigits = 2
+        // Half up, not the default half-even, so the sign check above matches what prints.
+        f.roundingMode = .halfUp
         return f
     }()
 
