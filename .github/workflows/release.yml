@@ -27,7 +27,8 @@ concurrency:
 jobs:
   package:
     name: Package macOS Application
-    runs-on: macos-14
+    # Keep in step with ci.yml: the \.openSettings API needs an Xcode 16 SDK to build.
+    runs-on: macos-15
     timeout-minutes: 60
 
     steps:

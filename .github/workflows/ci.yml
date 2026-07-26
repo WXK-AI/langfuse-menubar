@@ -17,7 +17,9 @@ concurrency:
 jobs:
   test-and-build:
     name: Test and Release Build
-    runs-on: macos-14
+    # macos-15's default Xcode 16 SDK is the first to expose \.openSettings
+    # (available macOS 14+ at runtime); macos-14's Xcode 15.4 cannot compile it.
+    runs-on: macos-15
     timeout-minutes: 30
 
     steps:
