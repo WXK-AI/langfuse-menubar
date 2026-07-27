@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="Design/IconSource/LangfuseMenubar-AppIcon-transparent.png" width="112" alt="Langfuse Menubar app icon">
+  <img src="Design/IconSource/LangfuseMenubar-AppIcon-1024.png" width="128" alt="Langfuse Menubar app icon">
 </p>
 
 <h1 align="center">Langfuse Menubar</h1>
 
 <p align="center">
-  A native macOS menu-bar dashboard for Langfuse usage, cost, latency, and health.
+  Your Langfuse usage, cost, latency, and health—one click away on macOS.
 </p>
 
 <p align="center">
@@ -13,6 +13,7 @@
   <a href="https://github.com/WXK-AI/langfuse-menubar/actions/workflows/release.yml"><img src="https://github.com/WXK-AI/langfuse-menubar/actions/workflows/release.yml/badge.svg" alt="Release status"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-111111?logo=apple" alt="macOS 14 or newer">
   <img src="https://img.shields.io/badge/Swift-5.9-F05138?logo=swift&logoColor=white" alt="Swift 5.9">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6f42c1" alt="MIT License"></a>
 </p>
 
 <p align="center">
@@ -25,19 +26,23 @@
 
 ---
 
-Langfuse Menubar keeps the numbers developers check most often one click away:
-today's spend, tokens, observations, latency, errors, recent activity, and the
-models driving cost. It is a read-only monitoring client for Langfuse Cloud and
-self-hosted Langfuse.
+Langfuse Menubar is a polished, read-only monitoring client for Langfuse Cloud
+and self-hosted Langfuse. It keeps today's spend, tokens, observations,
+latency, errors, recent activity, and the models driving cost directly in the
+macOS menu bar—without keeping a browser tab open.
 
 ## Highlights
 
 - **Native menu-bar experience** — SwiftUI `MenuBarExtra`, light/dark mode, no
   Dock icon unless Settings is open.
+- **CodexBar-inspired panel** — a compact, flat layout designed for fast
+  scanning rather than a miniature web dashboard.
 - **At-a-glance usage** — today's cost, tokens, observations, average latency,
-  P95 latency, error count, and error rate.
+  P95 latency, error count, and error rate, with an honest zero-usage state.
 - **Cost context** — seven-day chart, change versus yesterday, daily limit
-  progress, and the top three models by cost.
+  progress, and up to five models ranked by cost.
+- **Per-model usage** — input tokens, output tokens, total tokens when needed,
+  and observation counts beside each cost-driving model.
 - **Operational states** — loading, empty, stale, offline, rate-limited, and
   compatibility-degraded states keep the last successful snapshot visible.
 - **Warnings** — optional daily-cost, P95-latency, and error-rate thresholds
@@ -51,7 +56,7 @@ self-hosted Langfuse.
 
 ## Install
 
-### Download
+### Download the latest build
 
 1. Download
    **[LangfuseMenubar-latest-macos.zip](https://github.com/WXK-AI/langfuse-menubar/releases/download/continuous/LangfuseMenubar-latest-macos.zip)**.
@@ -67,6 +72,12 @@ reliable. Versioned, Developer ID–signed releases open normally when the
 signing and notarization secrets are available.
 
 **System requirement:** macOS 14 Sonoma or newer.
+
+### First launch
+
+If macOS blocks an ad-hoc build, Control-click `LangfuseMenubar.app`, choose
+**Open**, then confirm once. The app runs as a menu-bar utility and intentionally
+stays out of the Dock unless its Settings window is open.
 
 ## Connect to Langfuse
 
@@ -91,16 +102,23 @@ paths to the configured base URL.
 | Surface | Information |
 |---|---|
 | Menu-bar label | Cost, token count, observation count, or icon only |
-| Cost hero | Today's USD cost, yesterday comparison, and daily-limit progress |
+| Today | Today's USD cost, yesterday comparison, and daily-limit progress |
 | Seven-day chart | Daily cost trend with an optional limit marker |
-| Health grid | Tokens, observations, average/P95 latency, errors, and error rate |
-| Top models | Three models with the highest cost |
+| Usage and health | Tokens, observations, average/P95 latency, errors, and error rate |
+| Top models | Up to five models ranked by cost, with input/output tokens and observation counts |
 | Freshness | Latest Langfuse activity and last successful refresh |
+
+When no Langfuse activity has been recorded for the local day, the app displays
+`$0.00` with **No usage yet today** instead of implying that metric data is
+missing.
 
 ### Data sources
 
 - Metrics use `GET {host}/api/public/v2/metrics` against the `observations`
   view.
+- Model rows request cost, input tokens, output tokens, total tokens, and
+  observation count in one grouped query. Older self-hosted servers
+  automatically fall back to the compatible cost-only model query.
 - Latest activity uses
   `GET {host}/api/public/v2/observations?fields=core&limit=1...`.
 - The app requests observation core fields only. It never requests inputs,
@@ -133,6 +151,8 @@ the general Observations API bucket.
 - A failed refresh does not erase the last successful snapshot.
 - Threshold notifications are local macOS notifications; no push service is
   used.
+
+For vulnerability reports, see [SECURITY.md](SECURITY.md).
 
 ## Build from source
 
@@ -199,6 +219,15 @@ ticket, and publishes that verified build instead.
 See [docs/RELEASING.md](docs/RELEASING.md) for repository setup, signing
 secrets, local packaging, and the release checklist.
 
+Release history and user-facing changes are tracked in
+[CHANGELOG.md](CHANGELOG.md).
+
+## Contributing
+
+Issues and focused pull requests are welcome. Please read
+[CONTRIBUTING.md](CONTRIBUTING.md) before submitting a change, and never attach
+real Langfuse credentials or trace content to an issue or test fixture.
+
 ## Troubleshooting
 
 ### The app does not appear in the menu bar
@@ -227,3 +256,10 @@ can cause macOS to ask again.
 
 Langfuse Menubar is an independent community project and is not affiliated with
 or endorsed by Langfuse.
+
+The compact menu-bar experience is inspired by
+[CodexBar](https://github.com/steipete/CodexBar).
+
+## License
+
+Langfuse Menubar is available under the [MIT License](LICENSE).

@@ -30,7 +30,7 @@ signed application.
 ## Manual package
 
 1. Open **Actions → Release → Run workflow**.
-2. Enter a numeric version such as `0.1.0`.
+2. Enter a numeric version such as `1.0.0`.
 3. Choose whether to create a GitHub Release.
 4. Download the workflow artifact, or the GitHub Release when publishing is
    enabled.
@@ -75,8 +75,8 @@ available while avoiding any claim that an unsigned build is notarized.
 After the manual product checks pass:
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v1.0.0
+git push origin v1.0.0
 ```
 
 The tag starts the Release workflow. With all Apple secrets configured, the
@@ -100,7 +100,7 @@ Requirements:
 Run:
 
 ```bash
-VERSION=0.1.0 BUILD_NUMBER=1 scripts/package-release.sh
+VERSION=1.0.0 BUILD_NUMBER=1 scripts/package-release.sh
 ```
 
 Optional environment variables:
