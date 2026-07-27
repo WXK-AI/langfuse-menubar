@@ -5,7 +5,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-1.0.0}"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
 OUTPUT_DIR="${OUTPUT_DIR:-$ROOT_DIR/build/release}"
 DERIVED_DATA_PATH="${DERIVED_DATA_PATH:-$ROOT_DIR/build/DerivedData}"
@@ -13,7 +13,7 @@ RUN_TESTS="${RUN_TESTS:-1}"
 BUNDLE_IDENTIFIER="${BUNDLE_IDENTIFIER:-com.local.LangfuseMenubar}"
 
 if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "VERSION must use numeric semantic versioning, for example 0.1.0." >&2
+    echo "VERSION must use numeric semantic versioning, for example 1.0.0." >&2
     exit 2
 fi
 

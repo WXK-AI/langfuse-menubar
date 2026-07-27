@@ -5,21 +5,35 @@ The repository has two GitHub Actions workflows:
 - **CI** runs on pushes to `main`, pull requests, and manual dispatch. It
   regenerates the Xcode project, runs the full test suite, and performs a
   universal Release build with code signing disabled.
-- **Release** runs manually or for tags matching `vX.Y.Z`. It runs the same
-  build and tests, creates an ad-hoc-signed ZIP for private testing, and
-  optionally creates a Developer ID–signed, notarized, and stapled ZIP.
+- **Release** runs on every push to `main`, manually, and for tags matching
+  `vX.Y.Z`. It runs the same build and tests, creates a universal ZIP, and
+  publishes either an ad-hoc-signed build or a Developer ID–signed, notarized,
+  and stapled build.
 
-## Test a build without Apple signing credentials
+## Automatic latest build
 
-1. Open the repository on GitHub.
-2. Select **Actions → Release → Run workflow**.
-3. Enter a numeric version such as `0.1.0`.
-4. Leave **Create a GitHub Release** disabled.
-5. Download the ad-hoc artifact and its SHA-256 checksum from the run.
+Every successful Release workflow run for `main` moves the `continuous` tag to
+that commit and creates or updates a public prerelease:
 
-The ad-hoc artifact is intended only for private testing. macOS may require
-**Control-click → Open**. Launch at login may not behave like the final signed
-application.
+- Release: `https://github.com/WXK-AI/langfuse-menubar/releases/tag/continuous`
+- Stable asset:
+  `https://github.com/WXK-AI/langfuse-menubar/releases/download/continuous/LangfuseMenubar-latest-macos.zip`
+
+The filename and URL remain stable while the contents and SHA-256 checksum are
+replaced with the latest verified build.
+
+If Apple signing secrets are unavailable, the public build is ad-hoc signed and
+the release is marked as a prerelease. macOS may require
+**Control-click → Open**, and Launch at Login may not behave like the final
+signed application.
+
+## Manual package
+
+1. Open **Actions → Release → Run workflow**.
+2. Enter a numeric version such as `1.0.0`.
+3. Choose whether to create a GitHub Release.
+4. Download the workflow artifact, or the GitHub Release when publishing is
+   enabled.
 
 ## Optional repository variable
 
@@ -50,8 +64,9 @@ with hardened runtime and the project entitlements, submits it to Apple
 notarization, staples the ticket, packages the app, and removes the temporary
 keychain. Secrets are never committed to the repository.
 
-If any required secret is missing, the signed path is skipped silently and the
-ad-hoc test artifact is still produced.
+If any required secret is missing, the signed path is skipped and the ad-hoc
+artifact is published as a clearly labelled prerelease. This keeps downloads
+available while avoiding any claim that an unsigned build is notarized.
 
 ## Create a release
 
@@ -60,19 +75,19 @@ ad-hoc test artifact is still produced.
 After the manual product checks pass:
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v1.0.0
+git push origin v1.0.0
 ```
 
 The tag starts the Release workflow. With all Apple secrets configured, the
-workflow publishes the signed and notarized ZIP. Without them, it creates a
-draft GitHub Release containing the ad-hoc test build.
+workflow publishes the signed and notarized ZIP as a normal release. Without
+them, it publishes the ad-hoc build as a public prerelease.
 
 ### Manual release
 
-Run the Release workflow manually and enable **Create a GitHub Release**. The
-workflow creates tag `v<version>` at the selected commit if it does not already
-exist.
+Run the Release workflow manually and enable **Publish the package as a GitHub
+Release**. The workflow creates tag `v<version>` at the selected commit if it
+does not already exist.
 
 ## Local release package
 
@@ -85,7 +100,7 @@ Requirements:
 Run:
 
 ```bash
-VERSION=0.1.0 BUILD_NUMBER=1 scripts/package-release.sh
+VERSION=1.0.0 BUILD_NUMBER=1 scripts/package-release.sh
 ```
 
 Optional environment variables:

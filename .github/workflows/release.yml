@@ -2,19 +2,21 @@ name: Release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
   workflow_dispatch:
     inputs:
       version:
-        description: Numeric version to package, for example 0.1.0
+        description: Numeric version to package, for example 1.0.0
         required: true
-        default: "0.1.0"
+        default: "1.0.0"
         type: string
       create_release:
-        description: Create a GitHub Release in addition to the downloadable workflow artifact
+        description: Publish the package as a GitHub Release
         required: true
-        default: false
+        default: true
         type: boolean
 
 permissions:
@@ -22,18 +24,20 @@ permissions:
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
 
 jobs:
   package:
-    name: Package macOS Application
-    # Keep in step with ci.yml: the \.openSettings API needs an Xcode 16 SDK to build.
+    name: Test, Package, and Publish
+    # Keep in step with ci.yml: the \.openSettings API needs an Xcode 16 SDK.
     runs-on: macos-15
     timeout-minutes: 60
 
     steps:
       - name: Check out source
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Show toolchain
         run: xcodebuild -version
@@ -41,28 +45,47 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Determine release version
-        id: version
+      - name: Determine release channel and version
+        id: release
         env:
           DISPATCH_VERSION: ${{ inputs.version }}
+          DISPATCH_CREATE_RELEASE: ${{ inputs.create_release }}
         run: |
           set -euo pipefail
+
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             version="${GITHUB_REF_NAME#v}"
+            tag="$GITHUB_REF_NAME"
+            channel="stable"
+            publish="true"
+          elif [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            version="$(awk '/MARKETING_VERSION:/ { gsub(/"/, "", $2); print $2; exit }' project.yml)"
+            tag="continuous"
+            channel="continuous"
+            publish="true"
           else
             version="$DISPATCH_VERSION"
+            tag="v$version"
+            channel="manual"
+            publish="${DISPATCH_CREATE_RELEASE:-false}"
           fi
+
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Version must use numeric semantic versioning, for example 0.1.0." >&2
+            echo "Version must use numeric semantic versioning, for example 1.0.0." >&2
             exit 2
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=v$version" >> "$GITHUB_OUTPUT"
 
-      - name: Build, test, and package ad-hoc test artifact
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "channel=$channel"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build, test, and package ad-hoc build
         id: adhoc
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ steps.release.outputs.version }}
           BUILD_NUMBER: ${{ github.run_number }}
           BUNDLE_IDENTIFIER: ${{ vars.MACOS_BUNDLE_IDENTIFIER || 'com.local.LangfuseMenubar' }}
           OUTPUT_DIR: ${{ github.workspace }}/build/release
@@ -70,10 +93,10 @@ jobs:
           RUN_TESTS: "1"
         run: scripts/package-release.sh
 
-      - name: Upload ad-hoc test build
+      - name: Upload ad-hoc workflow artifact
         uses: actions/upload-artifact@v7
         with:
-          name: LangfuseMenubar-${{ steps.version.outputs.version }}-adhoc
+          name: LangfuseMenubar-${{ steps.release.outputs.version }}-adhoc
           path: |
             ${{ steps.adhoc.outputs.archive_path }}
             ${{ steps.adhoc.outputs.checksum_path }}
@@ -90,6 +113,7 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
         run: |
+          set -euo pipefail
           if [[ -n "$CERTIFICATE" \
              && -n "$CERTIFICATE_PASSWORD" \
              && -n "$SIGNING_IDENTITY" \
@@ -99,7 +123,7 @@ jobs:
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Apple signing secrets are incomplete; publishing only the ad-hoc test artifact."
+            echo "::notice::Apple signing secrets are incomplete; publishing an ad-hoc signed build."
           fi
 
       - name: Import Developer ID certificate
@@ -138,7 +162,7 @@ jobs:
         if: steps.signing.outputs.enabled == 'true'
         env:
           APP_SOURCE_PATH: ${{ github.workspace }}/build/DerivedData/Build/Products/Release/LangfuseMenubar.app
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ steps.release.outputs.version }}
           OUTPUT_DIR: ${{ github.workspace }}/build/release
           SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -146,55 +170,140 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
         run: scripts/sign-and-notarize.sh
 
-      - name: Upload signed and notarized build
+      - name: Upload signed and notarized workflow artifact
         if: steps.signing.outputs.enabled == 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: LangfuseMenubar-${{ steps.version.outputs.version }}-signed
+          name: LangfuseMenubar-${{ steps.release.outputs.version }}-signed
           path: |
             ${{ steps.signed.outputs.archive_path }}
             ${{ steps.signed.outputs.checksum_path }}
           if-no-files-found: error
           retention-days: 90
 
-      - name: Create or update GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_release)
+      - name: Prepare public release assets
+        id: assets
+        if: steps.release.outputs.publish == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.version.outputs.tag }}
-          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          CHANNEL: ${{ steps.release.outputs.channel }}
           SIGNED_ENABLED: ${{ steps.signing.outputs.enabled }}
           ADHOC_ARCHIVE: ${{ steps.adhoc.outputs.archive_path }}
-          ADHOC_CHECKSUM: ${{ steps.adhoc.outputs.checksum_path }}
           SIGNED_ARCHIVE: ${{ steps.signed.outputs.archive_path }}
-          SIGNED_CHECKSUM: ${{ steps.signed.outputs.checksum_path }}
+          OUTPUT_DIR: ${{ github.workspace }}/build/release
         run: |
           set -euo pipefail
-          notes_path="$RUNNER_TEMP/release-notes.md"
-          release_files=("$ADHOC_ARCHIVE" "$ADHOC_CHECKSUM")
-          release_flags=()
 
           if [[ "$SIGNED_ENABLED" == "true" ]]; then
-            release_files=("$SIGNED_ARCHIVE" "$SIGNED_CHECKSUM")
-            printf '%s\n' \
-              "Signed, notarized, and stapled macOS release." \
-              "" \
-              "Requires macOS 14 or newer." > "$notes_path"
+            source_archive="$SIGNED_ARCHIVE"
           else
-            release_flags+=(--draft)
-            printf '%s\n' \
-              "Ad-hoc signed test build. This draft is not notarized for public distribution." \
-              "" \
-              "Requires macOS 14 or newer. Launch at login may not work reliably in this build." > "$notes_path"
+            source_archive="$ADHOC_ARCHIVE"
+          fi
+
+          if [[ "$CHANNEL" == "continuous" ]]; then
+            archive_path="$OUTPUT_DIR/LangfuseMenubar-latest-macos.zip"
+            ditto "$source_archive" "$archive_path"
+          else
+            archive_path="$source_archive"
+          fi
+
+          checksum_path="$archive_path.sha256"
+          (
+            cd "$(dirname "$archive_path")"
+            shasum -a 256 "$(basename "$archive_path")" > "$(basename "$checksum_path")"
+          )
+
+          {
+            echo "archive_path=$archive_path"
+            echo "checksum_path=$checksum_path"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Point continuous tag at this commit
+        if: steps.release.outputs.publish == 'true' && steps.release.outputs.channel == 'continuous'
+        run: |
+          set -euo pipefail
+          git tag --force continuous "$GITHUB_SHA"
+          git push origin refs/tags/continuous --force
+
+      - name: Create or update public GitHub Release
+        if: steps.release.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          RELEASE_CHANNEL: ${{ steps.release.outputs.channel }}
+          SIGNED_ENABLED: ${{ steps.signing.outputs.enabled }}
+          RELEASE_ARCHIVE: ${{ steps.assets.outputs.archive_path }}
+          RELEASE_CHECKSUM: ${{ steps.assets.outputs.checksum_path }}
+        run: |
+          set -euo pipefail
+
+          notes_path="$RUNNER_TEMP/release-notes.md"
+          prerelease="false"
+
+          if [[ "$RELEASE_CHANNEL" == "continuous" ]]; then
+            title="Langfuse Menubar — Latest Development Build"
+            prerelease="true"
+            summary="Automatically built from the latest verified commit on \`main\`."
+          else
+            title="Langfuse Menubar $RELEASE_VERSION"
+            summary="Versioned release of Langfuse Menubar $RELEASE_VERSION."
+          fi
+
+          if [[ "$SIGNED_ENABLED" == "true" ]]; then
+            distribution="Developer ID signed, notarized by Apple, and stapled."
+          else
+            distribution="Ad-hoc signed. On first launch, macOS may require **Control-click → Open**."
+            prerelease="true"
+          fi
+
+          cat > "$notes_path" <<EOF
+          $summary
+
+          Langfuse Menubar is a native, read-only macOS menu-bar client for
+          Langfuse Cloud and self-hosted Langfuse.
+
+          Highlights:
+          - Today's cost, tokens, observations, latency, and error health.
+          - Seven-day cost trend and configurable warning thresholds.
+          - Up to five models ranked by cost, with input/output token usage.
+          - Keychain-backed credentials and no prompt or completion collection.
+
+          Build details:
+          - Requires macOS 14 or newer.
+          - Universal application for Apple silicon and Intel Macs.
+          - $distribution
+          - Source commit: \`$GITHUB_SHA\`
+
+          Download the ZIP, move **LangfuseMenubar.app** to **Applications**, and open it.
+          The accompanying \`.sha256\` file can be used to verify the download.
+          EOF
+
+          release_flags=()
+          if [[ "$prerelease" == "true" ]]; then
+            release_flags+=(--prerelease)
           fi
 
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" "${release_files[@]}" --clobber
+            release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" --jq .id)"
+            gh api \
+              --method PATCH \
+              "repos/$GITHUB_REPOSITORY/releases/$release_id" \
+              -f name="$title" \
+              -F body=@"$notes_path" \
+              -F draft=false \
+              -F prerelease="$prerelease" >/dev/null
+            gh release upload \
+              "$RELEASE_TAG" \
+              "$RELEASE_ARCHIVE" \
+              "$RELEASE_CHECKSUM" \
+              --clobber
           else
-            gh release create "$RELEASE_TAG" \
-              "${release_files[@]}" \
+            gh release create \
+              "$RELEASE_TAG" \
+              "$RELEASE_ARCHIVE" \
+              "$RELEASE_CHECKSUM" \
               --target "$GITHUB_SHA" \
-              --title "Langfuse Menubar $RELEASE_VERSION" \
+              --title "$title" \
               --notes-file "$notes_path" \
               "${release_flags[@]}"
           fi

@@ -1,203 +1,265 @@
-# Langfuse Menubar
+<p align="center">
+  <img src="Design/IconSource/LangfuseMenubar-AppIcon-1024.png" width="128" alt="Langfuse Menubar app icon">
+</p>
 
-Native macOS menu-bar app for at-a-glance Langfuse usage (today’s cost, tokens, observations, latency, errors, top models). Read-only monitoring client.
+<h1 align="center">Langfuse Menubar</h1>
 
-[![CI](https://github.com/WXK-AI/langfuse-menubar/actions/workflows/ci.yml/badge.svg)](https://github.com/WXK-AI/langfuse-menubar/actions/workflows/ci.yml)
+<p align="center">
+  Your Langfuse usage, cost, latency, and health—one click away on macOS.
+</p>
 
-**Requirements:** macOS 14+, Xcode 15+, [XcodeGen](https://github.com/yonaskolb/XcodeGen)
+<p align="center">
+  <a href="https://github.com/WXK-AI/langfuse-menubar/actions/workflows/ci.yml"><img src="https://github.com/WXK-AI/langfuse-menubar/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+  <a href="https://github.com/WXK-AI/langfuse-menubar/actions/workflows/release.yml"><img src="https://github.com/WXK-AI/langfuse-menubar/actions/workflows/release.yml/badge.svg" alt="Release status"></a>
+  <img src="https://img.shields.io/badge/macOS-14%2B-111111?logo=apple" alt="macOS 14 or newer">
+  <img src="https://img.shields.io/badge/Swift-5.9-F05138?logo=swift&logoColor=white" alt="Swift 5.9">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6f42c1" alt="MIT License"></a>
+</p>
 
-## Build & run
+<p align="center">
+  <a href="https://github.com/WXK-AI/langfuse-menubar/releases/download/continuous/LangfuseMenubar-latest-macos.zip"><strong>Download the latest macOS build</strong></a>
+  ·
+  <a href="https://github.com/WXK-AI/langfuse-menubar/releases">All releases</a>
+  ·
+  <a href="#build-from-source">Build from source</a>
+</p>
+
+---
+
+Langfuse Menubar is a polished, read-only monitoring client for Langfuse Cloud
+and self-hosted Langfuse. It keeps today's spend, tokens, observations,
+latency, errors, recent activity, and the models driving cost directly in the
+macOS menu bar—without keeping a browser tab open.
+
+## Highlights
+
+- **Native menu-bar experience** — SwiftUI `MenuBarExtra`, light/dark mode, no
+  Dock icon unless Settings is open.
+- **CodexBar-inspired panel** — a compact, flat layout designed for fast
+  scanning rather than a miniature web dashboard.
+- **At-a-glance usage** — today's cost, tokens, observations, average latency,
+  P95 latency, error count, and error rate, with an honest zero-usage state.
+- **Cost context** — seven-day chart, change versus yesterday, daily limit
+  progress, and up to five models ranked by cost.
+- **Per-model usage** — input tokens, output tokens, total tokens when needed,
+  and observation counts beside each cost-driving model.
+- **Operational states** — loading, empty, stale, offline, rate-limited, and
+  compatibility-degraded states keep the last successful snapshot visible.
+- **Warnings** — optional daily-cost, P95-latency, and error-rate thresholds
+  with edge-triggered native notifications.
+- **Cloud and self-hosted** — configurable host URL with safe path
+  normalization and support for Langfuse Cloud regions.
+- **Privacy by design** — secret keys stay in macOS Keychain; requests are
+  read-only and never fetch prompt or completion content.
+- **Launch at login** — native `SMAppService` integration for properly signed
+  builds.
+
+## Install
+
+### Download the latest build
+
+1. Download
+   **[LangfuseMenubar-latest-macos.zip](https://github.com/WXK-AI/langfuse-menubar/releases/download/continuous/LangfuseMenubar-latest-macos.zip)**.
+2. Unzip it and move `LangfuseMenubar.app` to `/Applications`.
+3. Open the app. Its icon or selected metric appears in the macOS menu bar.
+4. Add your Langfuse connection in Settings and choose **Test Connection**.
+
+The `continuous` download is rebuilt automatically from the latest verified
+`main` branch. Until Apple Developer ID credentials are configured in this
+repository, that build is ad-hoc signed: macOS may require
+**Control-click → Open** the first time, and Launch at Login may be less
+reliable. Versioned, Developer ID–signed releases open normally when the
+signing and notarization secrets are available.
+
+**System requirement:** macOS 14 Sonoma or newer.
+
+### First launch
+
+If macOS blocks an ad-hoc build, Control-click `LangfuseMenubar.app`, choose
+**Open**, then confirm once. The app runs as a menu-bar utility and intentionally
+stays out of the Dock unless its Settings window is open.
+
+## Connect to Langfuse
+
+In Langfuse, open **Project Settings → API Keys**, then copy or create a public
+key and secret key. Langfuse Menubar asks for:
+
+| Setting | Example |
+|---|---|
+| Display name | `Production` |
+| EU Cloud | `https://cloud.langfuse.com` |
+| US Cloud | `https://us.cloud.langfuse.com` |
+| Self-hosted | `https://langfuse.example.com` or `http://127.0.0.1:3000` |
+| Public key | Your project public key |
+| Secret key | Your project secret key |
+
+Authentication uses HTTP Basic Auth: the public key is the username and the
+secret key is the password. The app safely appends the required Public API
+paths to the configured base URL.
+
+## Dashboard
+
+| Surface | Information |
+|---|---|
+| Menu-bar label | Cost, token count, observation count, or icon only |
+| Today | Today's USD cost, yesterday comparison, and daily-limit progress |
+| Seven-day chart | Daily cost trend with an optional limit marker |
+| Usage and health | Tokens, observations, average/P95 latency, errors, and error rate |
+| Top models | Up to five models ranked by cost, with input/output tokens and observation counts |
+| Freshness | Latest Langfuse activity and last successful refresh |
+
+When no Langfuse activity has been recorded for the local day, the app displays
+`$0.00` with **No usage yet today** instead of implying that metric data is
+missing.
+
+### Data sources
+
+- Metrics use `GET {host}/api/public/v2/metrics` against the `observations`
+  view.
+- Model rows request cost, input tokens, output tokens, total tokens, and
+  observation count in one grouped query. Older self-hosted servers
+  automatically fall back to the compatible cost-only model query.
+- Latest activity uses
+  `GET {host}/api/public/v2/observations?fields=core&limit=1...`.
+- The app requests observation core fields only. It never requests inputs,
+  outputs, prompts, completions, or metadata field packs.
+- “Today” follows the Mac's local calendar day and is converted to UTC
+  timestamps for the API.
+
+### Refresh behavior
+
+- Totals refresh immediately at launch and on the selected 1, 5, 15, or
+  30-minute interval.
+- Model, level, and seven-day breakdowns refresh at most every four hours,
+  after a manual refresh, and around local midnight.
+- Overlapping refreshes are prevented, obsolete work is cancelled, and
+  independently successful metric sections are retained.
+- Metrics and observations have separate rate-limit pause buckets.
+
+The default 30-minute interval uses approximately 66 Metrics API v2 requests
+per day, plus approximately 48 lightweight latest-activity requests against
+the general Observations API bucket.
+
+## Privacy and security
+
+- The secret key is stored only in macOS Keychain.
+- Public key, host, and display preferences are stored in app preferences.
+- Authorization headers, credentials, prompts, completions, trace inputs, and
+  trace outputs are never logged.
+- Network operations are read-only. The app does not modify or delete
+  Langfuse data.
+- A failed refresh does not erase the last successful snapshot.
+- Threshold notifications are local macOS notifications; no push service is
+  used.
+
+For vulnerability reports, see [SECURITY.md](SECURITY.md).
+
+## Build from source
+
+### Requirements
+
+- macOS 14 or newer
+- Xcode with an Xcode 16 SDK
+- [XcodeGen](https://github.com/yonaskolb/XcodeGen)
 
 ```bash
-# Install XcodeGen once
 brew install xcodegen
-
-# Generate the Xcode project
-cd /path/to/langfuse-menubar
+git clone https://github.com/WXK-AI/langfuse-menubar.git
+cd langfuse-menubar
 xcodegen generate
-
-# Open in Xcode
 open LangfuseMenubar.xcodeproj
-
-# Or build from the CLI
-xcodebuild -scheme LangfuseMenubar -configuration Debug build
-xcodebuild -scheme LangfuseMenubar -destination 'platform=macOS' test
-
-# Release configuration (local unsigned / ad-hoc as configured by your signing settings)
-xcodebuild -scheme LangfuseMenubar -configuration Release build
 ```
 
-Run the app from Xcode (⌘R). It appears in the menu bar (no Dock icon by default — `LSUIElement`). A Dock icon appears only while **Settings** is open (activation policy switches to `.regular`), then hides again when Settings closes (`.accessory`).
-
-## Download a private test build
-
-The GitHub **Release** workflow can create a downloadable ad-hoc-signed test
-build without Apple credentials:
-
-1. Open **Actions → Release → Run workflow**.
-2. Enter a numeric version such as `0.1.0`.
-3. Leave **Create a GitHub Release** off for an artifact-only test run.
-4. Download `LangfuseMenubar-<version>-adhoc` from the completed run.
-5. Unzip the artifact and open `LangfuseMenubar.app` on macOS 14 or newer.
-
-Because this artifact is ad-hoc signed rather than notarized, macOS may require
-**Control-click → Open** the first time. Launch at login is only reliable in the
-Developer ID–signed build.
-
-For local packaging, run:
+Run the `LangfuseMenubar` scheme with **⌘R**, or use the command line:
 
 ```bash
-VERSION=0.1.0 BUILD_NUMBER=1 scripts/package-release.sh
+xcodebuild \
+  -scheme LangfuseMenubar \
+  -destination 'platform=macOS' \
+  test
+
+xcodebuild \
+  -scheme LangfuseMenubar \
+  -configuration Release \
+  -destination 'generic/platform=macOS' \
+  build
 ```
-
-The ZIP and SHA-256 checksum are written under `build/release`. See
-[docs/RELEASING.md](docs/RELEASING.md) for CI, Developer ID signing,
-notarization, tagging, and GitHub Release instructions.
-
-## What’s shown
-
-**Menu bar** (configurable): today’s cost, today’s tokens, observation count, or icon only.
-
-**Popover dashboard** (local calendar day):
-
-| Metric | Source |
-|--------|--------|
-| Today’s cost | `sum_totalCost` |
-| Tokens | `sum_totalTokens` |
-| Observations | `count_count` |
-| Avg / P95 latency | `avg_latency` / `p95_latency` (ms) |
-| Errors | `count_count` grouped by `level` (best-effort; omitted if unsupported) |
-| Error rate | `errorCount / observationCount` when both known and observations > 0 |
-| Top models | top 3 by `sum_totalCost` on `providedModelName` |
-| Last activity | latest observation `startTime` via Observations API v2 (`fields=core&limit=1`, 7-day window) |
-| Last refresh | local timestamp (totals) |
-
-Optional **warning thresholds** (Settings → Warnings): daily cost (USD), P95 latency (ms), error rate (%). Empty field = off. Thresholds are stored in UserDefaults (`errorRateWarning` as a fraction `0…1`). Breaches show a non-color-only badge (SF Symbol triangle + “Above threshold” / per-metric label) in the popover and a subtle triangle on the menu bar. Accessibility labels include warning state, plus offline / rate-limited / stale when applicable.
-
-### Threshold notifications
-
-When a warning threshold is **first crossed** (edge-triggered), the app can post a **local** macOS notification via `UNUserNotificationCenter` (alert + sound). No push server, no APS entitlement, and notification bodies never include API keys or secrets.
-
-- **Settings → Warnings → “Send notifications for warnings”** — default **on**. Turn off to keep in-app badges only.
-- **Authorization** — requested lazily on the first breach (or when the toggle is turned on). If the user denies permission, posts are skipped silently; popover / menu-bar warning badges still work.
-- **Dedupe** — within a session, each alert kind fires at most once per breach episode (no spam while still over threshold). Recovery clears the delivered/pending notification for that kind. Session-scoped: a still-breached metric may notify once again after relaunch.
-- Identifiers: `langfuse.threshold.cost` / `.p95Latency` / `.errorRate`.
-
-**Currency display** (Settings → Display): symbol (`$1.42`) or code (`USD 1.42`). Amounts are always USD from the API — presentation only, no conversion.
-
-Daily totals/breakdown use Metrics API v2 query variations against the metrics endpoint. **Last activity** uses Observations API v2 **core fields only** (`GET {host}/api/public/v2/observations?fields=core&limit=1&fromStartTime=…&toStartTime=…`, 7-day window) — never `io`, `metadata`, `prompt`, or other non-core field packs. Activity is best-effort on the same cadence as totals; failure does not wipe metrics.
-
-## Launch at login
-
-Settings → **General → Launch at login** uses `SMAppService.mainApp` (no separate login-item helper target).
-
-1. Turn the toggle **on**. The app calls `SMAppService.mainApp.register()`.
-2. On first enable, macOS may require approval under **System Settings → General → Login Items**. The Settings UI shows a caption when status is `requiresApproval`.
-3. User intent is stored in preferences (`launchAtLoginDesired`) and re-applied on next launch if the system registration drifted.
-4. Turn the toggle **off** to `unregister()` and clear the desired flag.
-5. If register/unregister fails (signing/sandbox), an error caption is shown; the toggle reverts to the live system status.
-
-Requires a **properly signed** main app bundle for `SMAppService.mainApp` to work reliably. Debug/local ad-hoc runs often fail `register()` depending on codesign identity — see [Signing note](#signing-note).
-
-## Refresh cadence & rate-limit budgeting
-
-Metrics API v2 allows **one dimensions set per query**, so the app never invents a dual-dimension “models + levels” query. Instead it budgets two refresh units:
-
-| Unit | Queries | Cadence |
-|------|---------|---------|
-| **Totals** (cost, tokens, count, latency) | 1 required request (cost-only fallback on HTTP 400 → degraded / cost-only caption) | Every selected refresh interval (**default 30 minutes**) |
-| **Latest activity** | 1 best-effort Observations v2 request (`fields=core&limit=1` + 7-day `fromStartTime`/`toStartTime` window) | Same cadence as totals (companion; soft-fail keeps prior activity; counts against the **general** API bucket, not Metrics-v2) |
-| **Breakdown pack** (top models + error counts + 7-day cost sparkline) | 3 best-effort requests (`providedModelName`, `level`, `timeDimension: day`), fired together when due | At most **once per 4 hours**, plus manual Refresh, plus first successful connection after launch / credentials save, plus local-midnight roll |
-
-At the default **30-minute** totals interval that is about **48 totals + 18 breakdown** Metrics-v2 requests/day (6 breakdown cycles × 3 queries) ≈ **66 Metrics-v2 requests/day**, plus ~**48 activity** requests/day against the separate general Observations API bucket — still within Langfuse Cloud Hobby’s **100 metrics requests/day** quota. Prefer the 30 min default (or self-hosting) for 1–15 min intervals.
-
-- **Test Connection** issues a **single totals request** only (no models/levels/activity).
-- On **HTTP 429**, metrics and observations are tracked as **separate pause buckets**. Metrics 429 pauses automatic timer / wake / midnight metrics refreshes (default 15 minutes if `Retry-After` is missing) and shows “Rate limited — retrying later”. Observations 429 pauses **activity only** (caption “Activity paused (rate limited)”) and does **not** mark fresh totals stale or flip Connected → rate-limited. Manual Refresh may still run; a further 429 extends the relevant pause.
-- **Offline** (`URLError` not-connected / connection-lost / cannot-find-host / DNS / data-not-allowed): status shows **Offline** (`wifi.slash`). Last successful snapshot is kept and marked **stale** when prior data exists. Automatic refresh resumes when connectivity returns on the next timer/wake/manual path.
-- **System wake** (`NSWorkspace.didWakeNotification`): if credentials are present and metrics auto-refresh is not rate-limited, triggers a refresh (`forceBreakdown: false`; planner still pulls breakdown when 4h-stale).
-- **Local midnight**: shortly after local midnight (+ ~1s), forces a refresh with breakdown so the “today” window rolls. Reschedules for the next midnight. Skipped while metrics-rate-limited or without credentials.
-- Totals and breakdown keep **independent timestamps** (models vs levels stamped per successful secondary); a failed secondary query does not wipe previously good top-models / error data. Activity failures never mark totals stale; empty successful activity shows “No recent activity”.
-
-## Langfuse credentials
-
-1. Open your Langfuse project → **Settings → API Keys**.
-2. Create or copy a **public key** and **secret key**.
-3. Host URL examples:
-   - EU Cloud: `https://cloud.langfuse.com`
-   - US Cloud: `https://us.cloud.langfuse.com`
-   - Self-hosted: your base URL, e.g. `https://langfuse.example.com` (no trailing path required)
-
-On first launch, enter display name, host, public key, and secret key, then **Test Connection**.
-
-## Authentication
-
-Requests use **HTTP Basic Auth**:
-
-- Username = public key  
-- Password = secret key  
-
-Metric data comes from Metrics API v2:
-
-`GET {host}/api/public/v2/metrics?query=<json>`
-
-Last activity comes from Observations API v2 (core fields only):
-
-`GET {host}/api/public/v2/observations?fields=core&limit=1&fromStartTime=…&toStartTime=…`
-
-## Privacy & security
-
-- **Secret key** is stored only in the macOS **Keychain** (never `UserDefaults`, logs, or source).
-- Public key and host live in app preferences; secret is Keychain-backed.
-- The app never logs authorization headers, keys, prompts, completions, or trace I/O.
-- Observations requests use `fields=core` only and the UI stores **activity timestamp only** (not observation ids, inputs, or outputs).
-- Network access is read-only (metrics queries + observations core list).
-
-## Self-hosted
-
-Point the host URL at your instance base URL. The app appends `/api/public/v2/metrics` and `/api/public/v2/observations`. Ensure public API keys are enabled and Metrics API v2 / Observations API v2 are available on your Langfuse version.
 
 ## Architecture
 
-| Layer | Role |
-|--------|------|
-| Models | Connection config, `DailyMetrics` / `UsageSnapshot`, menu bar metric, currency display style, errors (incl. offline) |
-| Services | Keychain, URL normalize, date range (`nextLocalMidnight`), query builders, response decode, `DailyMetricsAssembler`, `RefreshPlanner`, `ThresholdEvaluator`, `ThresholdAlertEvaluator` + `ThresholdNotifier` (local notifications), API client, formatters, settings, `LaunchAtLoginController` (`SMAppService`), `ActivationPolicyController` (Dock while Settings open) |
-| State | `AppModel` — refresh lifecycle, rate-limit pause, offline/stale snapshot, wake + midnight refresh, threshold warnings + edge-triggered notifications, launch-at-login reconcile, test connection, display helpers |
-| Views | Menu bar label, popover dashboard, settings, onboarding |
+```text
+LangfuseMenubar/
+├── Models/       Domain values and decoded API data
+├── Services/     API, Keychain, settings, formatting, and system integrations
+├── State/        AppModel refresh lifecycle and presentation state
+├── Views/        Menu-bar dashboard, onboarding, and settings
+└── Resources/    Entitlements, asset catalogs, and app metadata
+```
 
-Totals refresh uses one Metrics API query (required; cost-only fallback on HTTP 400 marks the snapshot as compatibility-degraded). Latest activity is a best-effort Observations API v2 call (`fields=core&limit=1` + 7-day start-time window) on the same cadence; it never requests or decodes input/output. Breakdown is a separate scheduled unit (4h) with three best-effort queries (models, levels, and the 7-day `timeDimension: day` cost series) with shorter timeouts; secondary 429s pause metrics. Optional non-429 secondary failures leave Top models, Errors, and the sparkline unchanged from the last good breakdown rather than failing the whole refresh.
+The codebase uses protocols and dependency injection for the API client,
+Keychain, clock, notification center, and launch-at-login integration. The test
+suite covers URL normalization, authentication, date ranges, metric queries,
+response decoding, error mapping, refresh lifecycle, rate limits, thresholds,
+formatting, and release-sensitive behavior.
 
-## Signing note
+## Releases
 
-| Configuration | Typical codesign | Notes |
-|---------------|------------------|--------|
-| **Debug** | Local / ad-hoc / personal team | Fine for development. `SMAppService.mainApp.register()` may fail or require repeated Login Items approval. |
-| **Release** | Developer ID Application (distribution) or Apple Development / Mac App Distribution as appropriate | Needed for reliable Launch at Login and for notarized distribution outside the Mac App Store. |
+| Channel | Trigger | Distribution |
+|---|---|---|
+| Latest development build | Every push to `main` | Public `continuous` prerelease with a stable download URL |
+| Versioned release | Push a `vX.Y.Z` tag | Public GitHub Release |
+| Manual package | Actions → Release → Run workflow | Workflow artifact, optionally a GitHub Release |
 
-- Menu-bar agent apps still need a signed main bundle for `SMAppService`.
-- Notarization / staple / hardened runtime are **out of band** for day-to-day Debug iteration; perform them on a Mac with your signing identity before shipping.
-- Do not commit certificates, provisioning profiles, or notarization credentials.
+Every release run regenerates the Xcode project, executes the full tests, builds
+a universal `arm64` + `x86_64` app, verifies its signature, produces a ZIP and
+SHA-256 checksum, and uploads both. When Apple release secrets are configured,
+the same workflow signs with Developer ID, notarizes with Apple, staples the
+ticket, and publishes that verified build instead.
 
-## Release checklist
+See [docs/RELEASING.md](docs/RELEASING.md) for repository setup, signing
+secrets, local packaging, and the release checklist.
 
-Manual QA before shipping a build (Cloud + self-hosted where you have access):
+Release history and user-facing changes are tracked in
+[CHANGELOG.md](CHANGELOG.md).
 
-1. **Test Connection** — Cloud (EU and/or US) and at least one self-hosted base URL; expect success / clear auth errors.
-2. **Metrics populate** — After save, popover shows today’s cost, tokens, observations, latency; top models / errors when breakdown succeeds; last activity when Observations v2 is available.
-3. **Thresholds** — Set low cost / P95 / error-rate warnings; confirm popover “Above threshold”, menu bar triangle, and accessibility wording. With notifications enabled, confirm a single local notification on first breach and that recovery clears it; deny permission once and confirm badges still work without a crash.
-4. **Launch at login** — Toggle on; approve under **System Settings → General → Login Items** if prompted; relaunch session or reboot smoke; toggle off cleans registration.
-5. **Settings Dock icon** — Opening Settings shows Dock icon; closing Settings returns to menu-bar-only (no lingering Dock icon).
-6. **Offline** — Enable airplane mode (or unplug network); refresh shows **Offline** (`wifi.slash`), keeps last data as stale; restore network and refresh recovers to Connected.
-7. **Rate limit** — If you can induce HTTP 429 (or mock), confirm automatic refresh pauses, caption “Rate limited — retrying later”, manual Refresh still allowed.
-8. **Midnight / wake smoke** — Optional overnight: after local midnight, “today” window rolls (cost/tokens reset or match new day). After sleep/wake, a refresh runs when not rate-limited (check last refresh time).
-9. **Quit cleanup** — Quit from popover; no orphaned refresh after terminate.
-10. **Release build** — `xcodebuild -scheme LangfuseMenubar -configuration Release build` on a Mac; sign/notarize separately with your identity.
+## Contributing
 
-The automated CI and release workflows cover project generation, unit tests,
-universal Release builds, downloadable test artifacts, optional Developer ID
-signing and notarization, checksums, and tag-based GitHub Releases. Manual UI,
-notification-permission, and live-service checks remain required.
+Issues and focused pull requests are welcome. Please read
+[CONTRIBUTING.md](CONTRIBUTING.md) before submitting a change, and never attach
+real Langfuse credentials or trace content to an issue or test fixture.
+
+## Troubleshooting
+
+### The app does not appear in the menu bar
+
+Quit any older copy, open `/Applications/LangfuseMenubar.app`, and check whether
+macOS has hidden menu-bar items because of limited space. The app intentionally
+does not stay in the Dock.
+
+### Settings does not open
+
+Open the popover and choose the gear button or press **⌘,**. The app temporarily
+appears in the Dock while the Settings window is open.
+
+### Endpoint not found
+
+Enter the Langfuse base URL only, for example `http://127.0.0.1:3000`. Do not
+append `/api/public`. The app constructs the API path.
+
+### Keychain keeps asking for permission
+
+Use a consistently signed build and choose **Always Allow** when macOS asks for
+access to the app's Keychain item. Rebuilding with changing ad-hoc signatures
+can cause macOS to ask again.
+
+## Disclaimer
+
+Langfuse Menubar is an independent community project and is not affiliated with
+or endorsed by Langfuse.
+
+The compact menu-bar experience is inspired by
+[CodexBar](https://github.com/steipete/CodexBar).
 
 ## License
 
-Use and modify freely for your own projects. Not affiliated with Langfuse.
+Langfuse Menubar is available under the [MIT License](LICENSE).
