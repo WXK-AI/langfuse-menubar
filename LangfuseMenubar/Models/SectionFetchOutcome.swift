@@ -88,9 +88,12 @@ struct SectionedFetchResult: Equatable, Sendable {
         outcomes.keys.contains { $0 != .totals }
     }
 
-    /// Earliest authoritative 429 resume time across sections that rate-limited.
+    /// Latest authoritative 429 resume time across sections that rate-limited.
+    /// The Metrics bucket is shared, so several sections can each receive a
+    /// deadline; resuming at the earliest one would fire new requests into a
+    /// bucket that is still paused by a later deadline.
     var rateLimitedUntil: Date? {
-        outcomes.values.compactMap(\.rateLimitedUntil).min()
+        outcomes.values.compactMap(\.rateLimitedUntil).max()
     }
 
     /// Cancellation is never a section failure — it aborts the whole refresh.

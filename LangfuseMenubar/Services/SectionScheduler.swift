@@ -102,6 +102,12 @@ struct SectionScheduler: Sendable {
         section == .totals ? totalsInterval : breakdownInterval
     }
 
+    /// Cadence interval for one section (public: drives the timer's next-wake
+    /// computation in AppModel).
+    func interval(for section: MetricsQuerySection) -> TimeInterval {
+        cadence(for: section)
+    }
+
     /// Estimated steady-state Metrics requests/day for these cadences
     /// (totals + 3 breakdown queries on their own cadence). Excludes manual
     /// refreshes, wake events, retries, and activity requests.
