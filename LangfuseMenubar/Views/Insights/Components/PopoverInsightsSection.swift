@@ -11,6 +11,9 @@ struct PopoverInsightsSection: View {
     @ObservedObject var viewModel: InsightsViewModel
     let onOpenInsights: () -> Void
 
+    /// Day currently hovered in the strip — drives the detail readout below.
+    @State private var hoveredDay: InsightsPreviewDay?
+
     /// Weeks shown in the compact strip.
     private let weeksToShow = 13
 
@@ -65,18 +68,40 @@ struct PopoverInsightsSection: View {
         let weeks = Array(model.weeks.suffix(weeksToShow))
         let scale = viewModel.heatmapScaleMax
 
-        return HStack(alignment: .top, spacing: 2.5) {
-            ForEach(weeks) { week in
-                VStack(spacing: 2.5) {
-                    ForEach(week.cells) { cell in
-                        stripCell(cell: cell, scale: scale)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .top, spacing: 2.5) {
+                ForEach(weeks) { week in
+                    VStack(spacing: 2.5) {
+                        ForEach(week.cells) { cell in
+                            stripCell(cell: cell, scale: scale)
+                        }
                     }
                 }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
+
+            // Hover detail readout: exact date, value, coverage.
+            Text(hoverReadout)
+                .font(InsightsTheme.monoCompactSmall)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .frame(height: 12)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(stripAccessibility)
+    }
+
+    private var hoverReadout: String {
+        guard let day = hoveredDay else {
+            return "Hover a day for details"
+        }
+        let date = InsightsFormatting.fullDay(day.day, timeZone: viewModel.reportingTimeZone)
+        if let value = day.value {
+            var text = "\(date): \(InsightsFormatting.grouped(value)) \(InsightsFormatting.unitNoun(viewModel.heatmapUnit, value: value))"
+            if day.coverage == .partial { text += " (partial)" }
+            return text
+        }
+        return "\(date): no recorded history"
     }
 
     @ViewBuilder
@@ -86,11 +111,20 @@ struct PopoverInsightsSection: View {
             Color.clear.frame(width: InsightsTheme.popoverCellSize, height: InsightsTheme.popoverCellSize)
         case .day(let day):
             let isFuture = viewModel.isFutureDay(day.day)
+            let isHovered = hoveredDay?.day == day.day
             RoundedRectangle(cornerRadius: InsightsTheme.popoverCellRadius, style: .continuous)
                 .fill(stripFill(day: day, scale: scale, isFuture: isFuture))
                 .overlay(stripStroke(day: day, isFuture: isFuture))
+                .overlay(
+                    RoundedRectangle(cornerRadius: InsightsTheme.popoverCellRadius, style: .continuous)
+                        .strokeBorder(isHovered ? Color.primary.opacity(0.6) : Color.clear, lineWidth: 1)
+                )
                 .frame(width: InsightsTheme.popoverCellSize, height: InsightsTheme.popoverCellSize)
+                .scaleEffect(isHovered ? 1.2 : 1)
                 .help(stripTooltip(day: day))
+                .onHover { inside in
+                    hoveredDay = inside ? day : (hoveredDay?.day == day.day ? nil : hoveredDay)
+                }
         }
     }
 
