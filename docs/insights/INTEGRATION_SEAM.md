@@ -98,9 +98,21 @@ These behaviors are relied on by the UI and verified by its tests:
 
 ## Proposed contract changes
 
-None. The v1 schema and fixtures are sufficient for everything the UI renders.
-If richer harness/provider/account dimension filters are wanted later, that is
-a coordinated schema extension, not a UI-side workaround.
+**Cache token metrics (optional extension).** The current `breakdown` row and
+`measure` carry a single value, and the Langfuse `ModelCost` model has
+`inputTokens` / `outputTokens` / `totalTokens` / `observationCount` but no
+cache fields. To show cache-read / cache-creation tokens and a cache-hit rate,
+the contract and the backend model would each need an optional extension:
+
+- `breakdown.rows[]`: optional `inputTokens`, `outputTokens`, `cacheReadTokens`,
+  `cacheCreationTokens` (all nullable; only aggregated like-units).
+- The backend model/provider adapters populate them where the source reports
+  them (e.g. Anthropic prompt-caching); the UI renders them as a detail line
+  and a derived cache-hit share only when present, never as a fabricated zero.
+
+This is a **backward-compatible optional addition**, not a breaking change;
+the UI treats absent fields as "not reported". No other contract changes are
+required — everything else the UI renders fits v1.
 
 ## Open items for GLM
 
