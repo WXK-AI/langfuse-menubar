@@ -241,10 +241,14 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
         )
 
         // Capability-cached endpoint selection: a server known to lack v2 goes
-        // straight to legacy until the re-probe interval elapses.
+        // straight to legacy until the re-probe interval elapses. A *fresh*
+        // cache holds `.unknown` for both endpoints — that must not block the
+        // initial probe of either one (older self-hosted servers answer only
+        // legacy metrics), so an unknown legacy endpoint is still probeable.
         let v2Usable = capabilities?.capability(.metricsV2, for: context).isUsable(at: attemptedAt) ?? true
         let v2ProbeAllowed = capabilities?.capability(.metricsV2, for: context).shouldProbe(at: attemptedAt) ?? true
         let legacyUsable = capabilities?.capability(.metricsLegacy, for: context).isUsable(at: attemptedAt) ?? true
+        let legacyProbeAllowed = capabilities?.capability(.metricsLegacy, for: context).shouldProbe(at: attemptedAt) ?? true
 
         var totals: (response: MetricsResponse, compatibilityDegraded: Bool)?
         var totalsError: AppError?
@@ -265,7 +269,7 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
                         capabilities?.markSupported(.metricsV2, for: context, at: attemptedAt)
                     } catch {
                         let mapped = AppError.map(error)
-                        guard case .notFound = mapped, legacyUsable else { throw mapped }
+                        guard case .notFound = mapped, legacyUsable || legacyProbeAllowed else { throw mapped }
                         capabilities?.markUnsupported(.metricsV2, for: context, at: attemptedAt)
                         totals = try await fetchRequiredTotals(
                             metricsURL: legacyMetricsURL,
@@ -295,7 +299,20 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
             }
         }
 
-        let metricsURL = establishedLegacy ? legacyMetricsURL : v2MetricsURL
+        // Endpoint for the breakdown sections. A cached verdict is honored even
+        // when totals was not requested in this pass, so a secondary-only fetch
+        // against a legacy-only server does not re-probe v2 for every section.
+        // With no verdict yet (fresh cache, secondary-only pass) the preferred
+        // v2 endpoint is probed; totals-established legacy wins over everything.
+        let v2Status = capabilities?.capability(.metricsV2, for: context).status
+        let metricsURL: URL
+        if establishedLegacy {
+            metricsURL = legacyMetricsURL
+        } else if case .unsupported = v2Status {
+            metricsURL = legacyMetricsURL
+        } else {
+            metricsURL = v2MetricsURL
+        }
 
         var result = SectionedFetchResult(
             totals: nil,
@@ -325,7 +342,17 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
         let wantsLevels = sections.contains(.levels)
         let wantsSparkline = sections.contains(.sparkline)
 
-        if wantsModels || wantsLevels || wantsSparkline {
+        // A totals 429 means the shared Metrics bucket is exhausted: issuing
+        // the secondary requests anyway would burn more of the same bucket and
+        // each would 429 too. Stop all new metrics work for this pass.
+        let totalsRateLimited: Bool
+        if let totalsError, case .rateLimited = totalsError {
+            totalsRateLimited = true
+        } else {
+            totalsRateLimited = false
+        }
+
+        if !totalsRateLimited, wantsModels || wantsLevels || wantsSparkline {
             let modelsQuery = try MetricsQueryBuilder.encodeToJSONString(
                 MetricsQueryBuilder.usageByModelQuery(from: bounds.start, to: bounds.end)
             )
@@ -386,51 +413,92 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
             let lPayload = await levelsPayload
             let sPayload = await sparklinePayload
 
-            // Cancellation anywhere aborts the whole pass as cancellation.
-            for payload in [mPayload, lPayload, sPayload] {
-                if case .cancelled? = payload.outcome.error { throw AppError.cancelled }
-            }
-
-            if wantsModels { result.record(mPayload.outcome) }
-            if wantsLevels { result.record(lPayload.outcome) }
-            if wantsSparkline { result.record(sPayload.outcome) }
-
-            if wantsLevels, let levelsResponse = lPayload.response {
-                result.health = DailyMetricsAssembler.healthSample(
-                    from: levelsResponse,
-                    windowStart: bounds.start,
-                    windowEnd: bounds.end,
-                    sampledAt: attemptedAt
-                )
-            }
-
-            if wantsSparkline, let sparklineResponse = sPayload.response {
-                result.sparkline = DailyMetricsAssembler.sparklinePoints(
-                    from: sparklineResponse,
-                    now: now,
-                    calendar: calendar
-                )
-            }
+            // Cancellation in a *requested* section aborts the whole pass as
+            // cancellation. Unrequested sections carry a `.disabled` placeholder
+            // whose error is never a real outcome and must be ignored — a pass
+            // fetching any nonempty proper subset of the secondary sections
+            // must not throw because of the sections it never asked about.
+            if wantsModels, case .cancelled? = mPayload.outcome.error { throw AppError.cancelled }
+            if wantsLevels, case .cancelled? = lPayload.outcome.error { throw AppError.cancelled }
+            if wantsSparkline, case .cancelled? = sPayload.outcome.error { throw AppError.cancelled }
 
             if wantsModels {
                 var modelsResponse = mPayload.response
-                // Older servers reject the extra usage measures; one cost-only retry
-                // so the models section degrades to names + costs, not to nothing.
-                if modelsResponse == nil, mPayload.outcome.succeeded {
-                    let legacyRes = await Self.fetchOptionalResponse(
+                var modelsOutcome = mPayload.outcome
+                // Older servers reject the extra usage measures with HTTP 400 —
+                // the documented compatibility error. Retry once with the
+                // compatible cost-only query so the models section degrades to
+                // names + costs rather than disappearing. Timeouts, 5xx, 429s,
+                // and malformed payloads do not trigger it.
+                var needsCompatibilityRetry = false
+                if modelsResponse == nil, case .httpStatus(400, _)? = modelsOutcome.error {
+                    needsCompatibilityRetry = true
+                }
+                if needsCompatibilityRetry {
+                    let legacyRes = await Self.fetchOptionalSection(
+                        .models,
                         url: legacyModelsURL,
                         publicKey: publicKey,
                         secretKey: secretKey,
                         timeout: Self.optionalTimeout,
-                        session: urlSession
+                        session: urlSession,
+                        attemptedAt: attemptedAt
                     )
-                    if legacyRes != nil {
-                        modelsResponse = legacyRes
+                    if let legacyResponse = legacyRes.response {
+                        modelsResponse = legacyResponse
+                        // The fallback produced a valid value: the section is
+                        // successful (compatibility-degraded).
+                        modelsOutcome = .success(.models, attemptedAt: attemptedAt)
                         result.modelsCompatibilityDegraded = true
+                    } else if let legacyError = legacyRes.outcome.error {
+                        // Preserve cancellation and authoritative 429 pauses;
+                        // any other fallback failure becomes the section outcome.
+                        if case .cancelled = legacyError {
+                            throw AppError.cancelled
+                        }
+                        modelsOutcome = legacyRes.outcome
                     }
+                    // A fallback that neither decoded nor failed hard (e.g.
+                    // malformed legacy payload) keeps the original outcome.
                 }
+                result.record(modelsOutcome)
                 if let modelsResponse {
                     result.topModels = DailyMetricsAssembler.modelCosts(from: modelsResponse)
+                }
+            }
+
+            if wantsLevels {
+                if let levelsResponse = lPayload.response,
+                   let sample = DailyMetricsAssembler.healthSample(
+                    from: levelsResponse,
+                    windowStart: bounds.start,
+                    windowEnd: bounds.end,
+                    sampledAt: attemptedAt
+                   ) {
+                    result.health = sample
+                    result.record(lPayload.outcome)
+                } else if lPayload.outcome.succeeded {
+                    // Decoded rows that cannot form a valid health sample
+                    // (missing counts, blank levels) are a failure for this
+                    // section, not a fresh success with no value.
+                    result.record(.failure(
+                        .levels,
+                        attemptedAt: attemptedAt,
+                        error: .malformedResponse("Level rows did not form a valid health sample.")
+                    ))
+                } else {
+                    result.record(lPayload.outcome)
+                }
+            }
+
+            if wantsSparkline {
+                result.record(sPayload.outcome)
+                if let sparklineResponse = sPayload.response {
+                    result.sparkline = DailyMetricsAssembler.sparklinePoints(
+                        from: sparklineResponse,
+                        now: now,
+                        calendar: calendar
+                    )
                 }
             }
         }
@@ -520,8 +588,10 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
 
     /// One optional section's fetch payload: the outcome (success/failure class
     /// + 429 resume) plus the decoded response when the request returned
-    /// decodable data. Soft failures keep `response` nil while the outcome
-    /// records the failure class for scheduling.
+    /// decodable data. A 2xx whose body cannot be decoded is a *failure*
+    /// (`malformedResponse`), not a success with a nil value — the scheduler
+    /// must not advance `lastSuccess` over a payload that never produced a
+    /// section value. An empty `data: []` remains a distinct valid success.
     struct SectionPayload: Sendable {
         var outcome: SectionFetchOutcome
         var response: MetricsResponse?
@@ -538,8 +608,9 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
 
     /// Fetch one optional section without throwing: 429 → failure with the
     /// authoritative resume time; cancellation → cancelled; other transport or
-    /// HTTP errors → failure with the mapped class; malformed payloads → success
-    /// with a nil response (degraded section, not a scheduling failure).
+    /// HTTP errors → failure with the mapped class; malformed 2xx payloads →
+    /// failure with `malformedResponse` so `lastSuccess` never advances over a
+    /// value the section did not actually produce.
     private static func fetchOptionalSection(
         _ section: MetricsQuerySection,
         url: URL,
@@ -561,8 +632,14 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
                 let decoded = try MetricsResponseDecoder.decode(data)
                 return SectionPayload(outcome: .success(section, attemptedAt: attemptedAt), response: decoded)
             } catch {
-                // Soft-fail malformed secondary payloads: section degrades to nil.
-                return SectionPayload(outcome: .success(section, attemptedAt: attemptedAt), response: nil)
+                return SectionPayload(
+                    outcome: .failure(
+                        section,
+                        attemptedAt: attemptedAt,
+                        error: .malformedResponse("Could not decode \(section.rawValue) payload.")
+                    ),
+                    response: nil
+                )
             }
         } catch {
             let mapped = AppError.map(error)
@@ -570,30 +647,6 @@ struct LangfuseAPIClient: LangfuseAPIClienting, Sendable {
                 outcome: SectionedFetchResult.outcome(for: section, attemptedAt: attemptedAt, error: mapped),
                 response: nil
             )
-        }
-    }
-
-    /// Optional GET returning the decoded response or nil; 429 and other errors
-    /// are swallowed here — used only for the one-shot legacy models retry whose
-    /// failure class is already covered by the primary models outcome.
-    private static func fetchOptionalResponse(
-        url: URL,
-        publicKey: String,
-        secretKey: String,
-        timeout: TimeInterval,
-        session: URLSession
-    ) async -> MetricsResponse? {
-        do {
-            let data = try await performAuthenticatedGETStatic(
-                url: url,
-                publicKey: publicKey,
-                secretKey: secretKey,
-                timeout: timeout,
-                session: session
-            )
-            return try? MetricsResponseDecoder.decode(data)
-        } catch {
-            return nil
         }
     }
 

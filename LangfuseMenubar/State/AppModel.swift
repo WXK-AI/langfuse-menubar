@@ -75,16 +75,17 @@ final class AppModel: ObservableObject {
     @Published private(set) var connectionTestState: ConnectionTestState = .idle
     /// Keychain access failure (unavailable/denied) distinct from absent credentials.
     @Published private(set) var keychainAccessIssue: String?
-    /// Estimated steady-state Metrics requests/day for the current budget preset.
-    @Published private(set) var estimatedDailyRequests: Int = 0
     /// Notification authorization as last resolved by the notifier.
     @Published private(set) var notificationPermissionGranted: Bool?
-    /// Request-budget preset driving per-section cadences.
+    /// Request-budget preset driving per-section cadences. Changing the preset
+    /// changes section cadences immediately, so the timer's next wake (which is
+    /// derived from them) is recomputed too (review item 8).
     @Published var requestBudget: RequestBudgetPreset {
         didSet {
             guard requestBudget != oldValue else { return }
             settings.requestBudget = requestBudget
             updateEstimatedDailyRequests()
+            restartTimer()
         }
     }
 
@@ -117,8 +118,15 @@ final class AppModel: ObservableObject {
     private var wakeObserver: NSObjectProtocol?
     /// Bumped on each refresh start and connection save so stale in-flight work cannot apply.
     private var refreshGeneration: UInt64 = 0
-    /// Session-scoped active threshold alerts (edge-triggered; not persisted).
+    /// Session-scoped alerts whose breaches have been observed. Advanced at
+    /// evaluation time; supersession logic uses this to decide transitions.
     private var activeThresholdAlerts: Set<ThresholdAlert> = []
+    /// Alerts whose breach notification actually *posted*. Kept separately from
+    /// observed edges: a pending post superseded by a newer refresh (still
+    /// breached) must re-fire on the next evaluation, and a delivered alert
+    /// must not re-fire while the breach persists. Delivery failures re-arm
+    /// the edge (denied authorization keeps the alert pending, not delivered).
+    private var deliveredThresholdAlerts: Set<ThresholdAlert> = []
     /// Alerts observed for a different connection context; re-armed on return.
     private var parkedThresholdAlerts: (context: QueryContext, alerts: Set<ThresholdAlert>)?
     /// Bumped on every save that changes connection identity or credentials.
@@ -158,8 +166,22 @@ final class AppModel: ObservableObject {
     }
 
     private func updateEstimatedDailyRequests() {
-        estimatedDailyRequests = sectionScheduler.estimatedDailyMetricsRequests
-            + Int((86_400 / RefreshPlanner.activityMinimumInterval).rounded())
+        // Metrics and activity draw from different server buckets and run on
+        // different cadences; report them separately rather than summing one
+        // misleading number.
+        estimatedDailyMetricsRequests = sectionScheduler.estimatedDailyMetricsRequests
+        estimatedDailyActivityRequests = Int((86_400 / RefreshPlanner.activityMinimumInterval).rounded())
+    }
+
+    /// Estimated steady-state Metrics requests/day for the current budget preset.
+    @Published private(set) var estimatedDailyMetricsRequests: Int = 0
+    /// Estimated steady-state activity (observations) requests/day at the
+    /// activity cadence.
+    @Published private(set) var estimatedDailyActivityRequests: Int = 0
+
+    /// UI/compat alias: total estimated requests/day (metrics + activity).
+    var estimatedDailyRequests: Int {
+        estimatedDailyMetricsRequests + estimatedDailyActivityRequests
     }
 
     /// The query context for the current connection at this moment.
@@ -325,9 +347,12 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Refresh after system wake when credentials exist and metrics auto-refresh is not paused.
+    /// Refresh after system wake when credentials exist. Reporting-day
+    /// reconciliation happens even while paused (item 4); network requests only
+    /// when the shared Metrics bucket is not paused.
     func handleSystemWake() {
         guard hasStoredCredentials else { return }
+        reconcileReportingDayIfNeeded()
         let now = clock.now()
         guard RefreshPlanner.shouldRunAutomaticRefresh(
             now: now,
@@ -389,9 +414,13 @@ final class AppModel: ObservableObject {
         DateRangeCalculator.nextLocalMidnight(after: now).addingTimeInterval(midnightRefreshDelay)
     }
 
-    /// Day-boundary handler: force breakdown when credentials exist and metrics auto-refresh is allowed.
+    /// Day-boundary handler: reconcile the reporting day even when the Metrics
+    /// bucket is paused (yesterday's values must never linger as "Today" while
+    /// a 429 pause extends past midnight); then force a full refresh when
+    /// network work is allowed.
     func performMidnightRefreshIfDue() {
         guard hasStoredCredentials else { return }
+        reconcileReportingDayIfNeeded()
         let fireNow = clock.now()
         guard RefreshPlanner.shouldRunAutomaticRefresh(
             now: fireNow,
@@ -401,6 +430,26 @@ final class AppModel: ObservableObject {
         }
         // Force breakdown so the new local day gets a full pack.
         refresh(forceBreakdown: true)
+    }
+
+    /// Roll the display to the current reporting day without any network work:
+    /// when the stored snapshot belongs to an earlier day of the same
+    /// connection, reset it so yesterday's sections cannot appear as today's.
+    /// Called from midnight, wake, and every refresh dispatch.
+    func reconcileReportingDayIfNeeded() {
+        guard let existing = snapshot.context else { return }
+        let now = clock.now()
+        let current = QueryContext(
+            connection: connection,
+            credentialRevision: existing.credentialRevision,
+            now: now
+        )
+        guard existing.isSameConnection(as: current), !existing.isCompatible(with: current) else {
+            return
+        }
+        // Same connection, new reporting day: yesterday's data is not today's.
+        snapshot = .empty
+        isStale = false
     }
 
     /// Test seam for the midnight handler.
@@ -564,9 +613,11 @@ final class AppModel: ObservableObject {
         metricsRateLimitedUntil = nil
         observationsRateLimitedUntil = nil
 
-        if !activeThresholdAlerts.isEmpty {
-            let toClear = Array(activeThresholdAlerts)
+        let alertsToClear = activeThresholdAlerts.union(deliveredThresholdAlerts)
+        if !alertsToClear.isEmpty {
+            let toClear = Array(alertsToClear)
             activeThresholdAlerts = []
+            deliveredThresholdAlerts = []
             let coordinator = notificationCoordinator
             Task { [weak self] in
                 guard let self else { return }
@@ -748,10 +799,12 @@ final class AppModel: ObservableObject {
     /// context (restored if the user returns) and clear posted notifications so
     /// project A's breach banner cannot linger under project B.
     private func rescheduleAlertsForNewConnection(oldContext: QueryContext) {
-        if !activeThresholdAlerts.isEmpty {
-            parkedThresholdAlerts = (oldContext, activeThresholdAlerts)
-            let toClear = Array(activeThresholdAlerts)
+        let alertsToMove = activeThresholdAlerts.union(deliveredThresholdAlerts)
+        if !alertsToMove.isEmpty {
+            parkedThresholdAlerts = (oldContext, alertsToMove)
+            let toClear = Array(alertsToMove)
             activeThresholdAlerts = []
+            deliveredThresholdAlerts = []
             let coordinator = notificationCoordinator
             Task { [weak self] in
                 guard let self else { return }
@@ -828,7 +881,7 @@ final class AppModel: ObservableObject {
     }
 
     /// - Parameter forceBreakdown: When true (manual / save / launch), breakdown
-    ///   sections ignore their cadence (429 pauses and backoff still apply).
+    ///   sections ignore their cadence (backoff and bucket pauses still apply).
     func refresh(forceBreakdown: Bool) {
         // Always cancel previous work and bump generation first so stale results cannot apply,
         // even if this call bails out on missing credentials.
@@ -858,16 +911,33 @@ final class AppModel: ObservableObject {
             }
         }
 
+        // Authoritative shared Metrics-bucket pause: every entry point —
+        // manual refresh, launch, midnight, and forced saves included — honors
+        // the latest outstanding deadline. A 429 on any metrics request for
+        // this connection exhausted a bucket shared by all of them; "Retry
+        // now" must not bypass it.
+        if let pausedUntil = scheduleStore.metricsBucketPausedUntil(context: context, now: now) {
+            if metricsRateLimitedUntil.map({ pausedUntil > $0 }) ?? true {
+                metricsRateLimitedUntil = pausedUntil
+            }
+            status = .rateLimited(until: pausedUntil)
+            lastErrorMessage = ConnectionStatus.rateLimited(until: pausedUntil).label
+            if snapshot.refreshedAt != .distantPast {
+                isStale = true
+            }
+            return
+        }
+
         // Per-section scheduling: each section is fetched on its own cadence and
         // paused independently on 429/backoff. A forced refresh (manual / save /
         // launch / midnight) always re-fetches totals so the action has a visible
-        // effect; breakdown sections join unless they are under an authoritative
-        // 429 pause or retry backoff.
+        // effect; breakdown sections join unless they are under backoff.
         let schedules = scheduleStore.schedules(for: context)
         let dueSections: Set<MetricsQuerySection>
         if forceBreakdown {
             // Manual / save / launch / midnight: fetch every section not under
-            // an authoritative pause or backoff, and always re-fetch totals.
+            // retry backoff (the shared bucket pause above already gated all
+            // metrics work), and always re-fetch totals.
             dueSections = Set(MetricsQuerySection.allCases).filter { section in
                 let schedule = schedules[section] ?? SectionSchedule()
                 return now >= schedule.nextEligibleAttempt
@@ -944,6 +1014,10 @@ final class AppModel: ObservableObject {
     }
 
     /// Merge a per-section fetch result into the snapshot and schedules.
+    /// Every outcome is applied to the schedules exactly once. A failed totals
+    /// section is reported separately, but successful secondary sections still
+    /// merge — their values were fetched and are valid even when totals failed
+    /// (item 7 of the September 9 review).
     private func applySectionedResult(
         _ result: SectionedFetchResult,
         context: QueryContext,
@@ -955,20 +1029,40 @@ final class AppModel: ObservableObject {
             scheduleStore.apply(outcome, context: context, scheduler: sectionScheduler, at: appliedAt)
         }
 
-        // Required totals failure: report even when optional sections succeeded.
-        if let totalsOutcome = result.outcome(for: .totals), let error = totalsOutcome.error {
-            if let until = totalsOutcome.rateLimitedUntil {
+        // Shared-bucket pause propagation: the latest outstanding 429 deadline
+        // pauses every metrics request for this connection until it expires.
+        var passRecordedPause = false
+        if let until = result.rateLimitedUntil, until > appliedAt {
+            scheduleStore.recordMetricsBucketPause(until: until, context: context)
+            if metricsRateLimitedUntil.map({ until > $0 }) ?? true {
                 metricsRateLimitedUntil = until
             }
-            applyFetchFailure(error, context: context, attemptedAt: totalsOutcome.attemptedAt)
+            passRecordedPause = true
+        }
+
+        // Merge every section that actually produced a value, regardless of
+        // the totals outcome. `applyFetchResult` only touches sections whose
+        // values are present, so a failed totals leaves existing totals intact
+        // while successful models/levels/chart values land.
+        snapshot.applyFetchResult(result, hostString: context.normalizedHost, context: context, at: appliedAt)
+
+        if let totalsOutcome = result.outcome(for: .totals), let error = totalsOutcome.error {
+            // Required totals failure: report it (status/staleness) without
+            // discarding the secondary values merged above. The outcome was
+            // already applied to its schedule in the loop.
+            reportTotalsFailure(error, context: context, attemptedAt: totalsOutcome.attemptedAt)
             return
         }
 
-        snapshot.applyFetchResult(result, hostString: context.normalizedHost, context: context, at: appliedAt)
-
-        // Propagate an optional-section 429 to the shared metrics caption; the
-        // authoritative per-section pause already lives in the schedule store.
-        if let until = result.rateLimitedUntil {
+        // A successful totals request proved the bucket is working again —
+        // unless a secondary section in the same pass just drew a new 429
+        // from the same shared bucket.
+        if result.outcome(for: .totals)?.succeeded == true, !passRecordedPause {
+            scheduleStore.clearMetricsBucketPause(context: context)
+            if metricsRateLimitedUntil.map({ clock.now() >= $0 }) ?? true {
+                metricsRateLimitedUntil = nil
+            }
+        } else if let until = result.rateLimitedUntil {
             metricsRateLimitedUntil = until
         } else if !result.requestedBreakdown {
             metricsRateLimitedUntil = nil
@@ -981,12 +1075,41 @@ final class AppModel: ObservableObject {
         processThresholdNotifications(generation: generation)
     }
 
+    /// Status/staleness reporting for a failed required-totals section. The
+    /// schedule application happens in `applySectionedResult`'s loop; this
+    /// only updates user-facing state.
+    private func reportTotalsFailure(_ mapped: AppError, context: QueryContext, attemptedAt: Date) {
+        if case .rateLimited(let retryAfter) = mapped {
+            let until = retryAfter ?? clock.now().addingTimeInterval(RetryAfterParser.defaultPause)
+            if snapshot.refreshedAt != .distantPast {
+                isStale = true
+            }
+            status = .rateLimited(until: until)
+            lastErrorMessage = ConnectionStatus.rateLimited(until: until).label
+            return
+        }
+        if mapped.isOfflineLike {
+            if snapshot.refreshedAt != .distantPast {
+                isStale = true
+            }
+            status = .offline
+            lastErrorMessage = ConnectionStatus.offline.label
+            return
+        }
+        if snapshot.refreshedAt != .distantPast {
+            isStale = true
+        }
+        status = .error(mapped.errorDescription ?? "Refresh failed")
+        lastErrorMessage = mapped.errorDescription
+    }
+
     /// Required-path failure handling: 429 pauses, offline, or error; the last
     /// successful snapshot stays on screen and is marked stale.
     private func applyFetchFailure(_ mapped: AppError, context: QueryContext, attemptedAt: Date) {
         if case .rateLimited(let retryAfter) = mapped {
             let until = retryAfter ?? clock.now().addingTimeInterval(RetryAfterParser.defaultPause)
             metricsRateLimitedUntil = until
+            scheduleStore.recordMetricsBucketPause(until: until, context: context)
             scheduleStore.apply(
                 .failure(.totals, attemptedAt: attemptedAt, error: mapped, rateLimitedUntil: until),
                 context: context,
@@ -1111,12 +1234,24 @@ final class AppModel: ObservableObject {
 
     // MARK: - Timer
 
+    /// One scheduling authority: the timer wakes at the next operation that is
+    /// actually due — any section whose cadence or backoff elapses next, or any
+    /// shared-bucket pause expiring — never later than the user's refresh
+    /// interval. This keeps a slow interval preset from starving a fast budget
+    /// preset and vice versa (review item 8).
     func startTimer() {
         timerTask?.cancel()
-        let interval = refreshInterval.timeInterval
         timerTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+                let delay: TimeInterval = await MainActor.run { self?.nextTimerWakeInterval() ?? .infinity }
+                guard delay.isFinite, delay > 0 else {
+                    // Nothing due yet (e.g. no credentials): re-check later at
+                    // the user interval.
+                    let fallback = await MainActor.run { self?.refreshInterval.timeInterval ?? 1_800 }
+                    try? await Task.sleep(nanoseconds: UInt64(fallback * 1_000_000_000))
+                    continue
+                }
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
                 guard !Task.isCancelled else { break }
                 await MainActor.run {
                     self?.performAutomaticTimerTick()
@@ -1125,8 +1260,43 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// One automatic timer iteration: pause while metrics-rate-limited; otherwise totals (breakdown per planner).
+    /// Seconds until the next due operation, capped at the refresh interval.
+    /// While the shared bucket is paused, the pause expiry is the only due
+    /// operation — sections "due" under the pause cannot run until it lifts.
+    /// Returns nil when nothing can ever come due (no credentials).
+    func nextTimerWakeInterval(now: Date? = nil) -> TimeInterval? {
+        let at = now ?? clock.now()
+        let cap = refreshInterval.timeInterval
+        let context = currentContext(now: at)
+
+        // An active pause expiry is the wake time: everything else is gated.
+        if let pausedUntil = metricsRateLimitedUntil ?? scheduleStore.metricsBucketPausedUntil(context: context, now: at) {
+            return min(max(pausedUntil.timeIntervalSince(at), 0), cap)
+        }
+
+        let schedules = scheduleStore.schedules(for: context)
+        var candidates: [TimeInterval] = []
+        for section in MetricsQuerySection.allCases {
+            let schedule = schedules[section] ?? SectionSchedule()
+            if schedule.consecutiveFailures > 0 {
+                // A failing section retries as soon as its backoff elapses.
+                candidates.append(schedule.nextEligibleAttempt.timeIntervalSince(at))
+            } else if let lastSuccess = schedule.lastSuccess {
+                let due = lastSuccess.addingTimeInterval(sectionScheduler.interval(for: section))
+                candidates.append(due.timeIntervalSince(at))
+            } else {
+                // Never fetched: due immediately.
+                candidates.append(0)
+            }
+        }
+        let nextDue = candidates.filter { $0 >= 0 }.min() ?? cap
+        return min(max(nextDue, 0), cap)
+    }
+
+    /// One automatic timer iteration: pause while the metrics bucket is paused;
+    /// otherwise fetch the sections the scheduler says are due.
     func performAutomaticTimerTick() {
+        reconcileReportingDayIfNeeded()
         let now = clock.now()
         guard RefreshPlanner.shouldRunAutomaticRefresh(
             now: now,
@@ -1168,19 +1338,22 @@ final class AppModel: ObservableObject {
         settings.thresholdNotificationsEnabled = enabled
         if enabled {
             // Reconcile live permission (the user may have changed it in System
-            // Settings since the process cached an answer), then evaluate the
-            // current snapshot so an already-breached metric notifies once.
+            // Settings since the process cached an answer), publish it, then
+            // evaluate the current snapshot so an already-breached metric
+            // notifies once.
             Task { [weak self] in
                 guard let self else { return }
-                _ = await self.notifier.reconcileAuthorization()
+                let granted = await self.notifier.reconcileAuthorization()
                 await MainActor.run {
+                    self.notificationPermissionGranted = granted
                     self.processThresholdNotifications(generation: self.refreshGeneration)
                 }
             }
         } else {
             // Reset session edge state so re-enabling can fire again for current breaches.
-            let toClear = Array(activeThresholdAlerts)
+            let toClear = Array(activeThresholdAlerts.union(deliveredThresholdAlerts))
             activeThresholdAlerts = []
+            deliveredThresholdAlerts = []
             if !toClear.isEmpty {
                 let coordinator = notificationCoordinator
                 Task { [weak self] in
@@ -1194,12 +1367,17 @@ final class AppModel: ObservableObject {
     }
 
     /// Refresh the live notification authorization (e.g. when the app activates)
-    /// so a System Settings change is picked up without a restart.
+    /// so a System Settings change is picked up without a restart. The resolved
+    /// grant/deny is published so the Settings permission notice reflects the
+    /// real system state (item 10 of the September 9 review).
     func reconcileNotificationPermission() {
         guard thresholdNotificationsEnabled else { return }
         Task { [weak self] in
             guard let self else { return }
-            _ = await self.notifier.reconcileAuthorization()
+            let granted = await self.notifier.reconcileAuthorization()
+            await MainActor.run {
+                self.notificationPermissionGranted = granted
+            }
         }
     }
 
@@ -1207,16 +1385,21 @@ final class AppModel: ObservableObject {
 
     /// Diff current warnings vs session-active set; fire / clear via injected notifier.
     /// In-app badges always use `thresholdWarnings` independently of this path.
-    /// Transitions are serialized through `notificationCoordinator`, and both the
-    /// generation and the connection context are re-checked after every
-    /// suspension point so a slow authorization await can never deliver a
-    /// superseded breach (or skip a recovery clear after its edge was recorded).
+    /// Transitions are serialized through `notificationCoordinator`; the
+    /// generation, connection context, *and the enabled preference* are
+    /// revalidated after every suspension point (the authorization prompt can
+    /// be arbitrarily slow — long enough for the user to disable notifications
+    /// or switch connections meanwhile).
     private func processThresholdNotifications(generation: UInt64) {
         guard thresholdNotificationsEnabled else { return }
 
         let warnings = thresholdWarnings
+        // Transitions diff against *delivered* alerts, not merely observed ones:
+        // a superseded pending post (breach observed, notification never
+        // delivered) must re-derive as a fire on the next evaluation instead of
+        // being silently swallowed by an edge that was already consumed.
         let result = ThresholdAlertEvaluator.transitions(
-            previous: activeThresholdAlerts,
+            previous: deliveredThresholdAlerts,
             warnings: warnings
         )
         activeThresholdAlerts = result.active
@@ -1244,7 +1427,8 @@ final class AppModel: ObservableObject {
             await coordinator.run {
                 // Drop superseded work after a newer refresh / invalidate.
                 let stillCurrent = await MainActor.run {
-                    generation == self.refreshGeneration
+                    guard self.thresholdNotificationsEnabled else { return false }
+                    return generation == self.refreshGeneration
                         && self.currentContext().isCompatible(with: context)
                 }
                 guard stillCurrent else { return }
@@ -1252,12 +1436,20 @@ final class AppModel: ObservableObject {
                 if !firePayloads.isEmpty {
                     let granted = await self.notifier.requestAuthorizationIfNeeded()
                     // The authorization await can be arbitrarily slow (user prompt);
-                    // re-validate generation and context before delivering anything.
+                    // re-validate generation, context, AND the enabled preference
+                    // before delivering anything — disabling notifications must
+                    // stop a pending post, not just future ones.
                     let stillValid = await MainActor.run {
-                        generation == self.refreshGeneration
+                        guard self.thresholdNotificationsEnabled else { return false }
+                        return generation == self.refreshGeneration
                             && self.currentContext().isCompatible(with: context)
                     }
                     guard stillValid else { return }
+                    // Publish the resolved permission so Settings' notice shows
+                    // the actual system state (item 10).
+                    await MainActor.run {
+                        self.notificationPermissionGranted = granted
+                    }
                     guard granted else {
                         // Denied: silent no-op for posts; in-app badges remain via
                         // thresholdWarnings. Recovered alerts are still cleared.
@@ -1269,9 +1461,23 @@ final class AppModel: ObservableObject {
                     for (alert, title, body) in firePayloads {
                         await self.notifier.postAlert(alert, title: title, body: body)
                     }
+                    // Delivery actually happened: record it so the edge is
+                    // consumed. Everything else stays pending — the next
+                    // evaluation (even with unchanged data) re-derives the
+                    // fire list and retries the delivery.
+                    await MainActor.run {
+                        for (alert, _, _) in firePayloads {
+                            self.deliveredThresholdAlerts.insert(alert)
+                        }
+                    }
                 }
                 if !clearList.isEmpty {
                     await self.notifier.clearAlerts(clearList)
+                    await MainActor.run {
+                        for alert in clearList {
+                            self.deliveredThresholdAlerts.remove(alert)
+                        }
+                    }
                 }
             }
         }
