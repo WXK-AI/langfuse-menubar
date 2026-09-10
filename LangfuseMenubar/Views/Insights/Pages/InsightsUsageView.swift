@@ -67,7 +67,7 @@ struct TopModelsDetailCard: View {
 
     var body: some View {
         if !models.isEmpty {
-            InsightsCard {
+            InsightsPanel {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 6) {
                         Text("Top models by cost")

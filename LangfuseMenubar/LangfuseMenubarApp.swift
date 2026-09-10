@@ -27,17 +27,18 @@ struct LangfuseMenubarApp: App {
     }
 
     /// Until GLM 5.3's production provider ships, the window loads a labeled
-    /// demo fixture. It never fabricates live values.
+    /// Builds the Insights view model. Demo providers run ONLY when an
+    /// explicit `-insights-demo <name>` argument is present; a normal
+    /// production launch never defaults to demo data. Until GLM's production
+    /// provider is wired in, a normal launch renders a disconnected state.
     private static func makeInsightsViewModel(arguments: [String]) -> InsightsViewModel {
-        let dataset: InsightsDemoDataset
         if let index = arguments.firstIndex(of: "-insights-demo"),
            index + 1 < arguments.count,
            let named = InsightsDemoDataset(rawValue: arguments[index + 1]) {
-            dataset = named
-        } else {
-            dataset = .complete
+            return InsightsViewModel(provider: DemoInsightsProvider(dataset: named))
         }
-        return InsightsViewModel(provider: DemoInsightsProvider(dataset: dataset))
+        // TODO(integration): replace with GLM's production InsightsProviding.
+        return InsightsViewModel(provider: DisconnectedInsightsProvider())
     }
 
     var body: some Scene {

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Card container used across the window — grouped background, one radius,
 /// subtle border in increased contrast.
-struct InsightsCard<Content: View>: View {
+struct InsightsPanel<Content: View>: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     private let content: Content
 

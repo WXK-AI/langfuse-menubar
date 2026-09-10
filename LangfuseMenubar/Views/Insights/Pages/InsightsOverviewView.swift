@@ -8,15 +8,6 @@ import SwiftUI
 struct InsightsOverviewView: View {
     @ObservedObject var viewModel: InsightsViewModel
 
-    private let cardColumns = [
-        GridItem(.flexible(), spacing: 10),
-        GridItem(.flexible(), spacing: 10),
-        GridItem(.flexible(), spacing: 10),
-        GridItem(.flexible(), spacing: 10),
-        GridItem(.flexible(), spacing: 10),
-        GridItem(.flexible(), spacing: 10)
-    ]
-
     var body: some View {
         GeometryReader { proxy in
             let compact = proxy.size.height < 700
@@ -34,13 +25,24 @@ struct InsightsOverviewView: View {
 
     private var dashboard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if viewModel.snapshot == nil, !viewModel.isLoading {
+            if let error = viewModel.loadError, viewModel.snapshot == nil {
+                InsightsEmptyState(
+                    systemImage: "exclamationmark.triangle",
+                    title: "Could not load usage data",
+                    message: error,
+                    actionTitle: "Retry",
+                    action: { viewModel.refresh() }
+                )
+            } else if viewModel.snapshot == nil, !viewModel.isLoading {
                 InsightsEmptyState(
                     systemImage: "tray",
                     title: "No snapshot loaded",
                     message: "Load a snapshot to see usage. Demo datasets are labeled; live values arrive from the backend provider."
                 )
             } else {
+                if let error = viewModel.loadError {
+                    InsightsNoticeRow(icon: "exclamationmark.triangle", text: error, role: .warning, actionTitle: "Retry", action: { viewModel.refresh() })
+                }
                 cardGrid
                 if let notice = viewModel.coverageNotice {
                     InsightsNoticeRow(icon: "info.circle", text: notice, role: .info, actionTitle: nil, action: nil)
@@ -52,29 +54,21 @@ struct InsightsOverviewView: View {
         }
     }
 
-    // MARK: - Metric cards (6)
+    // MARK: - Metric cards (responsive grid)
+
+    /// Adaptive columns: cards get at least ~150pt, so titles and details are
+    /// never squeezed into six equal truncated columns at any window width.
+    private var cardColumns: [GridItem] {
+        [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: 10, alignment: .top)]
+    }
 
     private var cardGrid: some View {
-        LazyVGrid(columns: cardColumns, spacing: 10) {
+        LazyVGrid(columns: cardColumns, alignment: .leading, spacing: 10) {
             ForEach(viewModel.summaryCards) { card in
                 SummaryCard(card: card)
             }
-            DerivedMetricCard(
-                title: "Current streak",
-                value: streak.value,
-                unit: streak.unit,
-                subtitle: streak.subtitle,
-                systemImage: "flame.fill",
-                tint: .orange
-            )
-            DerivedMetricCard(
-                title: "Peak day",
-                value: peak.value,
-                unit: peak.unit,
-                subtitle: peak.subtitle,
-                systemImage: "chart.line.uptrend.xyaxis",
-                tint: InsightsTheme.accent
-            )
+            DerivedMetricCard(model: streakCard)
+            DerivedMetricCard(model: peakCard)
         }
     }
 
@@ -110,80 +104,97 @@ struct InsightsOverviewView: View {
 
     // MARK: - Derived metrics
 
-    private var streak: (value: String, unit: String, subtitle: String) {
-        let days = viewModel.heatmapDays
-        guard !days.isEmpty else { return ("—", "", "No history yet") }
-        var count = 0
-        for day in days.reversed() {
-            if viewModel.isFutureDay(day.day) { continue }
-            guard let value = day.value else { break } // unknown breaks a streak (can't infer)
-            if value > 0 { count += 1 } else { break }
+    private var streakCard: DerivedMetricCard.Model {
+        switch viewModel.currentStreak {
+        case .unavailable(let reason):
+            return DerivedMetricCard.Model(
+                title: "Current streak", value: "—", unit: "",
+                subtitle: reason, systemImage: "flame.fill", tint: .gray, isDimmed: true
+            )
+        case .partial(let text, let reason):
+            return DerivedMetricCard.Model(
+                title: "Current streak", value: text, unit: "days",
+                subtitle: reason, systemImage: "flame.fill", tint: .orange, isDimmed: false
+            )
+        case .measured(let text):
+            let n = Int(text) ?? 0
+            return DerivedMetricCard.Model(
+                title: "Current streak", value: text, unit: n == 1 ? "day" : "days",
+                subtitle: n == 0 ? "No consecutive active days" : "Consecutive active days",
+                systemImage: "flame.fill", tint: .orange, isDimmed: false
+            )
         }
-        if count == 0 {
-            return ("0", "days", "No consecutive active days")
-        }
-        return ("\(count)", count == 1 ? "day" : "days", "Consecutive active days")
     }
 
-    private var peak: (value: String, unit: String, subtitle: String) {
-        let known = viewModel.heatmapDays.compactMap { day -> (String, Double)? in
-            guard let value = day.value else { return nil }
-            return (day.day, value)
+    private var peakCard: DerivedMetricCard.Model {
+        guard let peak = viewModel.peakDay else {
+            return DerivedMetricCard.Model(
+                title: "Peak day", value: "—", unit: "",
+                subtitle: "No recorded activity", systemImage: "chart.line.uptrend.xyaxis",
+                tint: .gray, isDimmed: true
+            )
         }
-        guard let max = known.max(by: { $0.1 < $1.1 }), max.1 > 0 else {
-            return ("—", "", "No recorded activity")
-        }
-        let date = InsightsFormatting.shortDay(max.0, timeZone: viewModel.reportingTimeZone)
-        return (
-            InsightsFormatting.axisValue(max.1, unit: viewModel.heatmapUnit),
-            InsightsFormatting.unitNoun(viewModel.heatmapUnit),
-            date
+        let date = InsightsFormatting.shortDay(peak.day, timeZone: viewModel.reportingTimeZone)
+        return DerivedMetricCard.Model(
+            title: "Peak day",
+            value: InsightsFormatting.axisValue(peak.value, unit: viewModel.heatmapUnit),
+            unit: InsightsFormatting.unitNoun(viewModel.heatmapUnit),
+            subtitle: date, systemImage: "chart.line.uptrend.xyaxis",
+            tint: InsightsTheme.accent, isDimmed: false
         )
     }
 }
 
 /// A small icon-led metric card for values derived on-device (streak, peak).
 struct DerivedMetricCard: View {
-    let title: String
-    let value: String
-    let unit: String
-    let subtitle: String
-    let systemImage: String
-    let tint: Color
+    struct Model {
+        let title: String
+        let value: String
+        let unit: String
+        let subtitle: String
+        let systemImage: String
+        let tint: Color
+        /// Dimmed marks an unavailable value (distinct from a measured one).
+        let isDimmed: Bool
+    }
+
+    let model: Model
 
     var body: some View {
-        InsightsCard {
+        InsightsPanel {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 4) {
-                    Image(systemName: systemImage)
+                    Image(systemName: model.systemImage)
                         .font(.caption2)
-                        .foregroundStyle(tint)
+                        .foregroundStyle(model.tint)
                         .accessibilityHidden(true)
-                    Text(title)
+                    Text(model.title)
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text(value)
+                    Text(model.value)
                         .font(InsightsTheme.cardValueFont)
                         .monospacedDigit()
+                        .foregroundStyle(model.isDimmed ? .tertiary : .primary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
-                    if !unit.isEmpty {
-                        Text(unit)
+                    if !model.unit.isEmpty {
+                        Text(model.unit)
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
                     }
                 }
-                Text(subtitle)
+                Text(model.subtitle)
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title): \(value) \(unit), \(subtitle)")
+        .accessibilityLabel("\(model.title): \(model.value) \(model.unit), \(model.subtitle)")
     }
 }
 
@@ -192,7 +203,7 @@ struct ClosestLimitCard: View {
     @ObservedObject var viewModel: InsightsViewModel
 
     var body: some View {
-        InsightsCard {
+        InsightsPanel {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Closest to limit", systemImage: "gauge.with.dots.needle.67percent")
                     .font(.caption.weight(.semibold))
@@ -264,7 +275,7 @@ struct SourceStatusCard: View {
     @ObservedObject var viewModel: InsightsViewModel
 
     var body: some View {
-        InsightsCard {
+        InsightsPanel {
             VStack(alignment: .leading, spacing: 6) {
                 Label("Sources", systemImage: "point.3.connected.trianglepath.dotted")
                     .font(.caption.weight(.semibold))
@@ -311,7 +322,7 @@ struct ObservationsCard: View {
     @ObservedObject var viewModel: InsightsViewModel
 
     var body: some View {
-        InsightsCard {
+        InsightsPanel {
             VStack(alignment: .leading, spacing: 6) {
                 Label("Observations", systemImage: "lightbulb")
                     .font(.caption.weight(.semibold))
@@ -337,7 +348,7 @@ struct SelectedDayPanel: View {
     @ObservedObject var viewModel: InsightsViewModel
 
     var body: some View {
-        InsightsCard {
+        InsightsPanel {
             if let selected = viewModel.selectedDaySummary {
                 VStack(alignment: .leading, spacing: 7) {
                     HStack {

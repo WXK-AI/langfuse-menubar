@@ -39,7 +39,7 @@ struct InsightsHeader: View {
 
                 Menu {
                     Picker("Metric", selection: $viewModel.metric) {
-                        ForEach(InsightsMetric.allCases) { metric in
+                        ForEach(InsightsDisplayMetric.allCases) { metric in
                             let supported = viewModel.availableMetrics.contains(metric)
                             Text(metric.title)
                                 .tag(metric)
@@ -131,7 +131,7 @@ struct InsightsHeader: View {
         if viewModel.availableMetrics.isEmpty {
             return "No selected source reports a usage metric."
         }
-        let unavailable = InsightsMetric.allCases.filter { !viewModel.availableMetrics.contains($0) }
+        let unavailable = InsightsDisplayMetric.allCases.filter { !viewModel.availableMetrics.contains($0) }
         if unavailable.isEmpty {
             return "All metrics are supported by the selected sources."
         }

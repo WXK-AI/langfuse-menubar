@@ -32,7 +32,7 @@ private struct SourceConnectionCard: View {
     @ObservedObject var viewModel: InsightsViewModel
 
     var body: some View {
-        InsightsCard {
+        InsightsPanel {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 3) {

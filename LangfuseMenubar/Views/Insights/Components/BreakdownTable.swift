@@ -12,7 +12,7 @@ struct BreakdownTable: View {
     var rowLimit: Int = 8
 
     var body: some View {
-        InsightsCard {
+        InsightsPanel {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
                     Text(breakdown.title)

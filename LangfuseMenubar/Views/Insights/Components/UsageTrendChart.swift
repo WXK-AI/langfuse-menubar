@@ -9,7 +9,7 @@ struct UsageTrendChart: View {
     var chartHeight: CGFloat = 120
 
     var body: some View {
-        InsightsCard {
+        InsightsPanel {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Daily trend")

@@ -7,13 +7,14 @@ struct SummaryCard: View {
     let card: InsightsPreviewCard
 
     var body: some View {
-        InsightsCard {
+        InsightsPanel {
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
+                HStack(alignment: .top, spacing: 6) {
                     Text(card.title)
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
                     if card.measure.coverage == .partial {
                         InsightsTag(text: "Partial", systemImage: "circle.lefthalf.filled", tint: .orange)

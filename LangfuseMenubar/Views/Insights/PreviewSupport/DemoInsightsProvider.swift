@@ -40,6 +40,7 @@ final class DemoInsightsProvider: InsightsProviding {
 
     private(set) var snapshot: InsightsPreviewSnapshot?
     private(set) var isLoading = false
+    private(set) var lastError: InsightsProviderError?
 
     private let dataset: InsightsDemoDataset
     private var base: InsightsPreviewSnapshot?
@@ -57,13 +58,25 @@ final class DemoInsightsProvider: InsightsProviding {
         isLoading = true
         defer { isLoading = false }
         if base == nil {
-            base = try? Self.loadFixture(dataset)
+            do {
+                base = try Self.loadFixture(dataset)
+                lastError = nil
+            } catch let error as InsightsPreviewError {
+                lastError = Self.mapError(error)
+                snapshot = nil
+                return
+            } catch {
+                lastError = .decodeFailed(error.localizedDescription)
+                snapshot = nil
+                return
+            }
         }
         guard let base else {
             snapshot = nil
             return
         }
         snapshot = Self.slice(base, query: query)
+        lastError = nil
     }
 
     func refresh() async {
@@ -72,6 +85,15 @@ final class DemoInsightsProvider: InsightsProviding {
         guard let base else { return }
         if let snapshot {
             self.snapshot = Self.slice(base, query: snapshot.query)
+        }
+    }
+
+    private static func mapError(_ error: InsightsPreviewError) -> InsightsProviderError {
+        switch error {
+        case .fixtureMissing(let name):
+            return .fixtureMissing(name)
+        case .unsupportedSchemaVersion(let version):
+            return .unsupportedSchemaVersion(version)
         }
     }
 

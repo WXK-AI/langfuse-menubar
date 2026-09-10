@@ -30,7 +30,7 @@ enum InsightsPeriod: String, CaseIterable, Identifiable, Sendable {
 
 /// Usage metric. Availability is source-driven: a metric is only selectable
 /// when at least one selected source reports the matching capability.
-enum InsightsMetric: String, CaseIterable, Identifiable, Sendable {
+enum InsightsDisplayMetric: String, CaseIterable, Identifiable, Sendable {
     case tokens, requests, turns, sessions
 
     var id: String { rawValue }
@@ -103,7 +103,7 @@ final class InsightsViewModel: ObservableObject {
     @Published var period: InsightsPeriod = .sixMonths {
         didSet { scheduleQueryReload() }
     }
-    @Published var metric: InsightsMetric = .tokens {
+    @Published var metric: InsightsDisplayMetric = .tokens {
         didSet { scheduleQueryReload() }
     }
     /// Selected source IDs. Nil means "all sources the backend knows about".
@@ -156,14 +156,26 @@ final class InsightsViewModel: ObservableObject {
 
     // MARK: - Derived source state
 
+    /// Sources in the current snapshot (may be filtered by the query).
     var sources: [InsightsPreviewSource] {
         snapshot?.sources ?? []
     }
 
-    /// Sources a filter chip can select. Unknown extra IDs in a query simply
-    /// don't appear here.
+    /// Stable catalog of every source seen, independent of the filtered
+    /// snapshot. Deselecting a source must not remove it from the filter
+    /// list, and re-selecting All must restore the full set.
+    private(set) var sourceCatalog: [InsightsPreviewSource] = []
+
+    private func updateSourceCatalog(with snapshot: InsightsPreviewSnapshot) {
+        for source in snapshot.sources where !sourceCatalog.contains(where: { $0.id == source.id }) {
+            sourceCatalog.append(source)
+        }
+    }
+
+    /// Sources a filter chip can select — the stable catalog, so a filtered
+    /// snapshot never hides a source from the filter UI.
     var selectableSources: [InsightsPreviewSource] {
-        sources
+        sourceCatalog
     }
 
     var isSourceSelected: (InsightsPreviewSource) -> Bool {
@@ -174,7 +186,7 @@ final class InsightsViewModel: ObservableObject {
     }
 
     func toggleSource(_ source: InsightsPreviewSource) {
-        var ids = selectedSourceIDs ?? Set(sources.map(\.id))
+        var ids = selectedSourceIDs ?? Set(sourceCatalog.map(\.id))
         if ids.contains(source.id) {
             ids.remove(source.id)
         } else {
@@ -191,10 +203,10 @@ final class InsightsViewModel: ObservableObject {
 
     /// Metrics any selected source can supply; unsupported metrics are hidden
     /// rather than rendered as zero.
-    var availableMetrics: [InsightsMetric] {
-        let active = sources.filter(isSourceSelected)
+    var availableMetrics: [InsightsDisplayMetric] {
+        let active = sourceCatalog.filter(isSourceSelected)
         let capabilities = Set(active.flatMap(\.capabilities))
-        return InsightsMetric.allCases.filter { capabilities.contains($0.requiredCapability) }
+        return InsightsDisplayMetric.allCases.filter { capabilities.contains($0.requiredCapability) }
     }
 
     // MARK: - Query construction
@@ -217,9 +229,9 @@ final class InsightsViewModel: ObservableObject {
         let range = dayRange(for: period)
         let ids: [String]
         if let selectedSourceIDs {
-            ids = sources.map(\.id).filter { selectedSourceIDs.contains($0) }
+            ids = sourceCatalog.map(\.id).filter { selectedSourceIDs.contains($0) }
         } else {
-            ids = sources.map(\.id)
+            ids = sourceCatalog.map(\.id)
         }
         return InsightsPreviewQuery(
             startDay: range.start,
@@ -265,10 +277,7 @@ final class InsightsViewModel: ObservableObject {
         loadError = nil
         await provider.load(query: query)
         guard revision == queryRevision else { return }
-        snapshot = provider.snapshot
-        isLoading = provider.isLoading
-        pinDemoClockIfNeeded()
-        clampSelectionToLoadedDays()
+        applyProviderResult()
         requeryIfTimeZoneDrifted(from: query)
     }
 
@@ -299,9 +308,22 @@ final class InsightsViewModel: ObservableObject {
             isLoading = true
             await provider.refresh()
             guard revision == queryRevision else { return }
-            snapshot = provider.snapshot
-            isLoading = provider.isLoading
+            applyProviderResult()
+        }
+    }
+
+    /// Applies the provider's published state after a load/refresh: snapshot,
+    /// loading flag, any surfaced error, and the stable source catalog.
+    private func applyProviderResult() {
+        snapshot = provider.snapshot
+        isLoading = provider.isLoading
+        if let failure = provider.lastError {
+            loadError = failure.localizedDescription
+        }
+        if let snapshot {
+            updateSourceCatalog(with: snapshot)
             pinDemoClockIfNeeded()
+            clampSelectionToLoadedDays()
         }
     }
 
@@ -358,6 +380,93 @@ final class InsightsViewModel: ObservableObject {
     /// Future dates (after the clock's reporting day) are disabled, not zero.
     func isFutureDay(_ day: String) -> Bool {
         day > InsightsFormatting.dayString(for: now, timeZone: reportingTimeZone)
+    }
+
+    // MARK: - Derived metrics (coverage-aware)
+
+    /// A derived metric whose value may be unavailable or partial because of
+    /// coverage, never a fabricated zero.
+    enum DerivedMetricValue: Equatable {
+        case unavailable(reason: String)
+        case partial(text: String, reason: String)
+        case measured(text: String)
+
+        var displayText: String {
+            switch self {
+            case .unavailable: return "—"
+            case .partial(let text, _): return text
+            case .measured(let text): return text
+            }
+        }
+
+        var subtitle: String {
+            switch self {
+            case .unavailable(let reason): return reason
+            case .partial(_, let reason): return reason
+            case .measured(let text): return text
+            }
+        }
+    }
+
+    /// Consecutive active days ending at the latest known day. Coverage-aware:
+    /// - Any unknown day at the trailing edge makes the streak unavailable
+    ///   (the most recent days are unknown, so no streak can be stated).
+    /// - An unknown day reached after some active days makes the count a
+    ///   floor, rendered partial ("3+" — at least 3, history is incomplete).
+    /// - A measured zero cleanly ends the streak.
+    var currentStreak: DerivedMetricValue {
+        let days = heatmapDays
+        guard !days.isEmpty else { return .unavailable(reason: "No history yet") }
+        // Drop future days (not yet measurable).
+        let past = days.filter { !isFutureDay($0.day) }
+        guard !past.isEmpty else { return .unavailable(reason: "No recorded history") }
+
+        var count = 0
+        var hitUnknown = false
+        for day in past.reversed() {
+            switch day.coverage {
+            case .unavailable:
+                // Unknown: can't infer activity. If nothing counted yet, the
+                // whole streak is unknown; otherwise it's a floor.
+                hitUnknown = true
+            case .complete, .partial:
+                guard let value = day.value else {
+                    hitUnknown = true
+                    continue
+                }
+                if value > 0 {
+                    count += 1
+                } else {
+                    // Measured zero ends the streak.
+                    return finishStreak(count: count, hitUnknown: false, ended: true)
+                }
+            }
+            if hitUnknown { break }
+        }
+        return finishStreak(count: count, hitUnknown: hitUnknown, ended: false)
+    }
+
+    private func finishStreak(count: Int, hitUnknown: Bool, ended: Bool) -> DerivedMetricValue {
+        if hitUnknown {
+            if count == 0 {
+                return .unavailable(reason: "Recent days have no recorded history")
+            }
+            return .partial(text: "\(count)+", reason: "At least \(count) — earlier history is incomplete")
+        }
+        if count == 0 {
+            return .measured(text: "0")
+        }
+        return .measured(text: "\(count)")
+    }
+
+    /// Peak measured day, or unavailable when nothing is recorded.
+    var peakDay: (day: String, value: Double)? {
+        let known = heatmapDays.compactMap { day -> (String, Double)? in
+            guard let value = day.value else { return nil }
+            return (day.day, value)
+        }
+        guard let max = known.max(by: { $0.1 < $1.1 }), max.1 > 0 else { return nil }
+        return max
     }
 
     func selectDay(_ day: String) {

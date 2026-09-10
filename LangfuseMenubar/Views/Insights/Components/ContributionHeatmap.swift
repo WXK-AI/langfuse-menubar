@@ -14,7 +14,7 @@ struct ContributionHeatmap: View {
     @ObservedObject var viewModel: InsightsViewModel
 
     var body: some View {
-        InsightsCard {
+        InsightsPanel {
             VStack(alignment: .leading, spacing: 10) {
                 header
                 grid
@@ -48,12 +48,15 @@ struct ContributionHeatmap: View {
 
     // MARK: - Grid
 
-    /// The grid sizes to its content at the natural cell size; the card gives
-    /// it room. Only when the range is too long for the width does it scroll.
+    /// The grid has a fixed height for its content (month row + 7 weekday
+    /// rows) so the legend never overlaps the cells; it scrolls horizontally
+    /// only when the range is too long for the width.
     private var grid: some View {
         let model = HeatmapGridModel(days: viewModel.heatmapDays, timeZone: viewModel.reportingTimeZone)
         let scale = viewModel.heatmapScaleMax
         let cell = InsightsTheme.cellSize
+        // month row (14) + spacing (3) + 7 rows + 6 inter-row gaps + padding (4)
+        let gridHeight = 14 + 3 + (7 * cell) + (6 * InsightsTheme.cellSpacing) + 4
         return HStack(alignment: .top, spacing: 4) {
             weekdayLabels(cell: cell)
             ScrollView(.horizontal) {
@@ -61,6 +64,7 @@ struct ContributionHeatmap: View {
             }
             .scrollIndicators(.hidden)
         }
+        .frame(height: gridHeight)
     }
 
     private func gridContent(model: HeatmapGridModel, scale: Double, cell: CGFloat) -> some View {

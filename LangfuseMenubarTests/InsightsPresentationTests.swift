@@ -171,6 +171,114 @@ final class InsightsPresentationTests: XCTestCase {
         XCTAssertEqual(viewModel.availableMetrics, [.tokens], "Requests/turns/sessions stay hidden when no source reports them")
     }
 
+    // MARK: - Stable source catalog
+
+    func testSourceCatalogSurvivesDeselectReselectAndSelectAll() async {
+        let sourceA = makeSource(id: "a")
+        let sourceB = makeSource(id: "b")
+        let days = [day("2026-09-09", value: 5, coverage: .complete)]
+        let viewModel = makeViewModel(snapshot: makeSnapshot(days: days, sources: [sourceA, sourceB]))
+        await viewModel.loadInitial()
+
+        XCTAssertEqual(Set(viewModel.selectableSources.map(\.id)), ["a", "b"], "Catalog starts with both sources")
+
+        // Deselect B: it must stay in the catalog even though the re-query
+        // returns a filtered snapshot.
+        viewModel.toggleSource(sourceB)
+        await Task.yield()
+        XCTAssertEqual(Set(viewModel.selectableSources.map(\.id)), ["a", "b"], "Deselecting B must not remove it from the filter list")
+        XCTAssertEqual(viewModel.selectedSourceIDs, ["a"])
+
+        // Re-enable B.
+        viewModel.toggleSource(sourceB)
+        await Task.yield()
+        XCTAssertEqual(viewModel.selectedSourceIDs, ["a", "b"])
+
+        // Deselect B again, then select All — both must come back.
+        viewModel.toggleSource(sourceB)
+        await Task.yield()
+        viewModel.selectAllSources()
+        await Task.yield()
+        XCTAssertTrue(viewModel.allSourcesSelected)
+        XCTAssertEqual(Set(viewModel.selectableSources.map(\.id)), ["a", "b"], "Select All restores A+B")
+    }
+
+    // MARK: - Coverage-aware streak
+
+    func testStreakMeasuredWhenHistoryComplete() async {
+        let days = [
+            day("2026-09-06", value: 1, coverage: .complete),
+            day("2026-09-07", value: 1, coverage: .complete),
+            day("2026-09-08", value: 0, coverage: .complete),
+            day("2026-09-09", value: 1, coverage: .complete)
+        ]
+        let viewModel = makeViewModel(snapshot: makeSnapshot(days: days, sources: [makeSource(id: "s1")]))
+        await viewModel.loadInitial()
+
+        XCTAssertEqual(viewModel.currentStreak, .measured(text: "1"), "Measured zero ends the streak; only the trailing active day counts")
+    }
+
+    func testStreakUnavailableWhenRecentDaysUnknown() async {
+        let days = [
+            day("2026-09-07", value: 5, coverage: .complete),
+            day("2026-09-08", value: nil, coverage: .unavailable),
+            day("2026-09-09", value: nil, coverage: .unavailable)
+        ]
+        let viewModel = makeViewModel(snapshot: makeSnapshot(days: days, sources: [makeSource(id: "s1")]))
+        await viewModel.loadInitial()
+
+        guard case .unavailable = viewModel.currentStreak else {
+            return XCTFail("Unknown recent days must make the streak unavailable, got \(viewModel.currentStreak)")
+        }
+    }
+
+    func testStreakPartialWhenActiveDaysThenUnknown() async {
+        let days = [
+            day("2026-09-05", value: nil, coverage: .unavailable),
+            day("2026-09-06", value: 1, coverage: .complete),
+            day("2026-09-07", value: 1, coverage: .complete),
+            day("2026-09-08", value: 1, coverage: .complete),
+            day("2026-09-09", value: 1, coverage: .complete)
+        ]
+        let viewModel = makeViewModel(snapshot: makeSnapshot(days: days, sources: [makeSource(id: "s1")]))
+        await viewModel.loadInitial()
+
+        guard case .partial(let text, _) = viewModel.currentStreak else {
+            return XCTFail("Active days followed by unknown history must be a partial floor, got \(viewModel.currentStreak)")
+        }
+        XCTAssertEqual(text, "4+")
+    }
+
+    func testStreakZeroIsMeasuredNotBroken() async {
+        let days = [
+            day("2026-09-08", value: 3, coverage: .complete),
+            day("2026-09-09", value: 0, coverage: .complete)
+        ]
+        let viewModel = makeViewModel(snapshot: makeSnapshot(days: days, sources: [makeSource(id: "s1")]))
+        await viewModel.loadInitial()
+
+        XCTAssertEqual(viewModel.currentStreak, .measured(text: "0"), "A measured zero is a real 0-day streak, not a broken/unknown one")
+    }
+
+    // MARK: - Cache-hit gating
+
+    func testCacheHitRateRequiresTokenSemantics() {
+        let withoutSemantics = ModelCost(
+            name: "m", cost: 1, inputTokens: 100, outputTokens: 10,
+            cacheReadTokens: 50, cacheCreationTokens: 10, hasCacheTokenSemantics: false
+        )
+        XCTAssertNil(withoutSemantics.cacheHitRate, "No derived rate without backend token-category semantics")
+
+        let withSemantics = ModelCost(
+            name: "m", cost: 1, inputTokens: 100, outputTokens: 10,
+            cacheReadTokens: 60, cacheCreationTokens: 40, hasCacheTokenSemantics: true
+        )
+        XCTAssertEqual(withSemantics.cacheHitRate ?? 0, 0.3, accuracy: 0.001, "60 / (100+60+40) = 0.3 when semantics are guaranteed")
+
+        let noReads = ModelCost(name: "m", cost: 1, inputTokens: 100, hasCacheTokenSemantics: true)
+        XCTAssertNil(noReads.cacheHitRate, "No rate without cache-read tokens")
+    }
+
     // MARK: - Quota math
 
     func testRemainingPercentDerivation() {
@@ -272,6 +380,7 @@ final class InsightsPresentationTests: XCTestCase {
 private final class StubInsightsProvider: InsightsProviding {
     private(set) var snapshot: InsightsPreviewSnapshot?
     private(set) var isLoading = false
+    private(set) var lastError: InsightsProviderError?
     private(set) var loadCount = 0
 
     init(snapshot: InsightsPreviewSnapshot) {

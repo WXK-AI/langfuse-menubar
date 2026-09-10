@@ -9,7 +9,7 @@ struct QuotaAccountCard: View {
     let account: InsightsPreviewQuotaAccount
 
     var body: some View {
-        InsightsCard {
+        InsightsPanel {
             VStack(alignment: .leading, spacing: 10) {
                 header
                 Divider()
