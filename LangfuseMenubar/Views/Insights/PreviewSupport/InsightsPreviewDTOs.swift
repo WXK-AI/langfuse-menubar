@@ -181,11 +181,18 @@ struct InsightsPreviewSnapshot: Codable, Equatable, Sendable {
     /// Decoder matching the contract: ISO-8601 timestamps with fractional
     /// seconds; calendar days stay strings (interpreted in `query.timeZone`).
     static func decode(_ data: Data) throws -> InsightsPreviewSnapshot {
+        // Gate the major version before decoding the payload so an
+        // incompatible document fails with a negotiable error, not a
+        // confusing keyNotFound from a shape we don't understand.
+        if let probe = try? JSONDecoder().decode(VersionProbe.self, from: data),
+           probe.schemaVersion != supportedSchemaVersion {
+            throw InsightsPreviewError.unsupportedSchemaVersion(probe.schemaVersion)
+        }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in
             let container = try decoder.singleValueContainer()
             let raw = try container.decode(String.self)
-            if let date = InsightsFormatting.iso8601.date(from: raw) {
+            if let date = InsightsFormatting.parseISO8601(raw) {
                 return date
             }
             throw DecodingError.dataCorruptedError(
@@ -198,6 +205,10 @@ struct InsightsPreviewSnapshot: Codable, Equatable, Sendable {
             throw InsightsPreviewError.unsupportedSchemaVersion(snapshot.schemaVersion)
         }
         return snapshot
+    }
+
+    private struct VersionProbe: Decodable {
+        let schemaVersion: Int
     }
 }
 

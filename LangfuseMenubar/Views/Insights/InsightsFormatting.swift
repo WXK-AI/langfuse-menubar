@@ -6,10 +6,24 @@ import Foundation
 enum InsightsFormatting {
 
     /// Shared fractional-seconds ISO-8601 parser used by the preview DTOs and
-    /// (through it) every freshness calculation in the window.
+    /// (through it) every freshness calculation in the window. Falls back to
+    /// whole-second timestamps, which the contract also permits.
     static let iso8601: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+
+    /// Tolerant ISO-8601 date-time parse (fractional or whole seconds).
+    static func parseISO8601(_ raw: String) -> Date? {
+        if let date = iso8601.date(from: raw) { return date }
+        if let date = iso8601Whole.date(from: raw) { return date }
+        return nil
+    }
+
+    private static let iso8601Whole: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
         return formatter
     }()
 

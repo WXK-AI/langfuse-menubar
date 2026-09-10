@@ -73,4 +73,45 @@ final class ActivationPolicyControllerTests: XCTestCase {
         // Closing with zero open still sets accessory (count stays 0).
         XCTAssertEqual(mock.policies, [.accessory, .accessory])
     }
+
+    // MARK: - Settings + Insights interplay
+
+    func testClosingSettingsKeepsDockWhileInsightsOpen() {
+        let mock = MockActivationPolicyApplicator()
+        let controller = ActivationPolicyController(applicator: mock)
+
+        controller.insightsDidOpen()
+        controller.settingsDidOpen()
+        controller.settingsDidClose()
+
+        XCTAssertEqual(controller.openSettingsWindowCount, 0)
+        XCTAssertEqual(controller.openInsightsWindowCount, 1)
+        XCTAssertEqual(mock.policies, [.regular, .regular],
+                       "Dock must stay visible while Insights remains open")
+    }
+
+    func testClosingInsightsKeepsDockWhileSettingsOpen() {
+        let mock = MockActivationPolicyApplicator()
+        let controller = ActivationPolicyController(applicator: mock)
+
+        controller.settingsDidOpen()
+        controller.insightsDidOpen()
+        controller.insightsDidClose()
+
+        XCTAssertEqual(controller.openInsightsWindowCount, 0)
+        XCTAssertEqual(mock.policies, [.regular, .regular],
+                       "Dock must stay visible while Settings remains open")
+    }
+
+    func testAccessoryOnlyAfterBothFamiliesClose() {
+        let mock = MockActivationPolicyApplicator()
+        let controller = ActivationPolicyController(applicator: mock)
+
+        controller.settingsDidOpen()
+        controller.insightsDidOpen()
+        controller.settingsDidClose()
+        controller.insightsDidClose()
+
+        XCTAssertEqual(mock.policies, [.regular, .regular, .accessory])
+    }
 }
