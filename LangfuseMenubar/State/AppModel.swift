@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import Combine
 
 enum ConnectionStatus: Equatable, Sendable {
     case idle
@@ -69,6 +70,23 @@ final class AppModel: ObservableObject {
     @Published var launchAtLoginMessage: String?
     /// When true, post edge-triggered local notifications for threshold breaches. Default on.
     @Published var thresholdNotificationsEnabled: Bool = true
+    /// Typed connection-test state bound to the exact draft revision tested;
+    /// editing any field invalidates a stale result immediately.
+    @Published private(set) var connectionTestState: ConnectionTestState = .idle
+    /// Keychain access failure (unavailable/denied) distinct from absent credentials.
+    @Published private(set) var keychainAccessIssue: String?
+    /// Estimated steady-state Metrics requests/day for the current budget preset.
+    @Published private(set) var estimatedDailyRequests: Int = 0
+    /// Notification authorization as last resolved by the notifier.
+    @Published private(set) var notificationPermissionGranted: Bool?
+    /// Request-budget preset driving per-section cadences.
+    @Published var requestBudget: RequestBudgetPreset {
+        didSet {
+            guard requestBudget != oldValue else { return }
+            settings.requestBudget = requestBudget
+            updateEstimatedDailyRequests()
+        }
+    }
 
     /// Draft fields for Settings / Onboarding forms.
     @Published var draftDisplayName: String = ""
@@ -101,8 +119,62 @@ final class AppModel: ObservableObject {
     private var refreshGeneration: UInt64 = 0
     /// Session-scoped active threshold alerts (edge-triggered; not persisted).
     private var activeThresholdAlerts: Set<ThresholdAlert> = []
+    /// Alerts observed for a different connection context; re-armed on return.
+    private var parkedThresholdAlerts: (context: QueryContext, alerts: Set<ThresholdAlert>)?
+    /// Bumped on every save that changes connection identity or credentials.
+    /// Threshold/display-name edits keep the data session intact.
+    private var credentialRevision: UInt64 = 0
+    /// Per-section schedules (cadence, backoff, 429 pauses) keyed by context.
+    let scheduleStore: ScheduleStore
+    /// Session cache of endpoint capabilities (v2 vs legacy) per context.
+    let capabilityCache: CapabilityCache
+    /// Serializes notification transitions so a slow authorization await cannot
+    /// interleave deliveries from a superseded refresh or connection.
+    private let notificationCoordinator = NotificationTransitionCoordinator()
     /// Extra delay after local midnight before forcing a day-boundary refresh.
     private static let midnightRefreshDelay: TimeInterval = 1
+    /// Increments on every connection-draft keystroke; a test result is only
+    /// shown for the exact revision it was started against.
+    private var draftRevision: UInt64 = 0
+    private var draftWatchers: [AnyCancellable] = []
+
+    /// Invalidate a stale test result the moment any connection field changes.
+    private func installDraftWatchers() {
+        let invalidate: () -> Void = { [weak self] in
+            guard let self else { return }
+            self.draftRevision &+= 1
+            if case .success = self.connectionTestState {
+                self.connectionTestState = .idle
+            }
+            if case .failure = self.connectionTestState {
+                self.connectionTestState = .idle
+            }
+        }
+        draftWatchers = [
+            $draftHost.dropFirst().sink { _ in invalidate() },
+            $draftPublicKey.dropFirst().sink { _ in invalidate() },
+            $draftSecretKey.dropFirst().sink { _ in invalidate() }
+        ]
+    }
+
+    private func updateEstimatedDailyRequests() {
+        estimatedDailyRequests = sectionScheduler.estimatedDailyMetricsRequests
+            + Int((86_400 / RefreshPlanner.activityMinimumInterval).rounded())
+    }
+
+    /// The query context for the current connection at this moment.
+    func currentContext(now: Date? = nil) -> QueryContext {
+        QueryContext(
+            connection: connection,
+            credentialRevision: credentialRevision,
+            now: now ?? clock.now()
+        )
+    }
+
+    /// Per-section scheduler derived from the current request-budget preset.
+    var sectionScheduler: SectionScheduler {
+        SectionScheduler(preset: requestBudget)
+    }
 
     /// UI/compat alias: whichever path is currently paused (prefer metrics if both).
     var rateLimitedUntil: Date? {
@@ -123,6 +195,8 @@ final class AppModel: ObservableObject {
         launchAtLogin: LaunchAtLoginControlling = SMAppServiceLaunchAtLoginController(),
         clock: AppClock = SystemClock(),
         startsAutomatically: Bool = false,
+        scheduleStore: ScheduleStore = ScheduleStore(),
+        capabilityCache: CapabilityCache = CapabilityCache(),
         notifier: ThresholdNotifying = {
             #if os(macOS) && canImport(UserNotifications)
             UserNotificationsThresholdNotifier()
@@ -136,6 +210,8 @@ final class AppModel: ObservableObject {
         self.api = api
         self.launchAtLogin = launchAtLogin
         self.clock = clock
+        self.scheduleStore = scheduleStore
+        self.capabilityCache = capabilityCache
         self.notifier = notifier
 
         let config = settings.loadConnection()
@@ -148,13 +224,93 @@ final class AppModel: ObservableObject {
         self.p95LatencyWarningMs = settings.p95LatencyWarningMs
         self.errorRateWarning = settings.errorRateWarning
         self.thresholdNotificationsEnabled = settings.thresholdNotificationsEnabled
+        self.requestBudget = settings.requestBudget
         syncDraftFromConnection()
         syncWarningDraftsFromSettings()
         loadSecretIntoDraft()
         reconcileLaunchAtLoginOnLaunch()
+        updateEstimatedDailyRequests()
+        installDraftWatchers()
         if startsAutomatically {
             onAppear()
         }
+    }
+
+    /// Demo/fixture model for UI snapshots and onboarding/settings interaction
+    /// tests. Uses in-memory stores and a fixture API — no Keychain, network,
+    /// notification, or launch-at-login side effects. Activate with the
+    /// `-fixture <name>` launch argument; the snapshot is pre-populated so the
+    /// popover renders realistic data immediately.
+    static func fixture(_ name: String = "default") -> AppModel {
+        let defaults = UserDefaults(suiteName: "langfuse.fixture.\(name)")!
+        defaults.removePersistentDomain(forName: "langfuse.fixture.\(name)")
+        let settings = SettingsStore(defaults: defaults)
+        var config = settings.loadConnection()
+        config.displayName = "Demo Project"
+        config.hostString = "https://cloud.langfuse.com"
+        config.publicKey = "pk-lf-demo"
+        settings.saveConnection(config)
+        settings.hasCompletedOnboarding = true
+        settings.dailyCostWarning = 20
+
+        let keychain = FixtureKeychainStore()
+        try? keychain.setSecret(
+            Data("sk-lf-demo".utf8),
+            account: KeychainAccount.secretKey(connectionId: config.id)
+        )
+        let model = AppModel(
+            settings: settings,
+            keychain: keychain,
+            api: FixtureAPIClient(),
+            launchAtLogin: FixtureLaunchAtLogin(),
+            clock: SystemClock(),
+            scheduleStore: ScheduleStore(userDefaults: nil),
+            capabilityCache: CapabilityCache()
+        )
+        model.seedFixtureSnapshot(name)
+        return model
+    }
+
+    private func seedFixtureSnapshot(_ name: String) {
+        let now = Date()
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: now)
+        let context = currentContext(now: now)
+        var result = SectionedFetchResult(
+            totals: DailyMetrics(
+                totalCost: 12.46,
+                totalTokens: 1_240_000,
+                observationCount: 3_842,
+                avgLatencyMs: 412,
+                p95LatencyMs: 1_240,
+                totalsRefreshedAt: now
+            )
+        )
+        result.record(.success(.totals, attemptedAt: now))
+        result.topModels = [
+            ModelCost(name: "gpt-4o", cost: 7.20, inputTokens: 820_000, outputTokens: 96_000, totalTokens: 916_000, observationCount: 2_140),
+            ModelCost(name: "claude-3-5-sonnet", cost: 3.86, inputTokens: 210_000, outputTokens: 64_000, totalTokens: 274_000, observationCount: 1_402),
+            ModelCost(name: "gpt-4o-mini", cost: 1.40, inputTokens: 40_000, outputTokens: 10_000, totalTokens: 50_000, observationCount: 300)
+        ]
+        result.record(.success(.models, attemptedAt: now))
+        result.health = HealthSample(
+            errorCount: 23,
+            totalObservations: 3_842,
+            windowStart: today,
+            windowEnd: today.addingTimeInterval(86_400),
+            sampledAt: now
+        )
+        result.record(.success(.levels, attemptedAt: now))
+        result.sparkline = (0..<7).map { offset in
+            let day = calendar.date(byAdding: .day, value: offset - 6, to: today)!
+            let cost: Double? = [4.2, 6.1, 3.3, 9.8, 5.5, nil, 12.46][offset]
+            return DailyCostPoint(day: day, cost: cost)
+        }
+        result.record(.success(.sparkline, attemptedAt: now))
+        snapshot.applyFetchResult(result, hostString: context.normalizedHost, context: context, at: now)
+        snapshot.lastActivityAt = now.addingTimeInterval(-180)
+        snapshot.lastActivityRefreshedAt = now
+        status = .ok
     }
 
     // MARK: - Lifecycle
@@ -257,8 +413,10 @@ final class AppModel: ObservableObject {
         syncWarningDraftsFromSettings()
         draftSecretKey = cachedSecretKey ?? ""
         testConnectionMessage = nil
+        connectionTestState = .idle
         launchAtLoginMessage = nil
         refreshLaunchAtLoginFromSystem()
+        reconcileNotificationPermission()
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -366,14 +524,71 @@ final class AppModel: ObservableObject {
                   !string.isEmpty else {
                 cachedSecretKey = nil
                 draftSecretKey = ""
+                keychainAccessIssue = nil
                 return
             }
             cachedSecretKey = string
             draftSecretKey = string
+            keychainAccessIssue = nil
         } catch {
+            // Unavailable/denied Keychain access is not "no credentials": surface
+            // it separately so Settings can offer a retry instead of acting as if
+            // the secret were missing.
             cachedSecretKey = nil
             draftSecretKey = ""
+            keychainAccessIssue = AppError.map(error).errorDescription
+                ?? "Keychain access failed."
         }
+    }
+
+    /// Re-attempt reading the secret after a Keychain access failure.
+    func retryKeychainAccess() {
+        loadSecretIntoDraft()
+    }
+
+    /// Forget this connection entirely: remove its Keychain secret and every
+    /// locally cached value (snapshot, schedules, capabilities, alert edges),
+    /// then return to onboarding.
+    func disconnect() {
+        let account = KeychainAccount.secretKey(connectionId: connection.id)
+        try? keychain.deleteSecret(account: account)
+        let context = currentContext()
+        scheduleStore.reset(context: context)
+        capabilityCache.reset()
+
+        cachedSecretKey = nil
+        snapshot = .empty
+        isStale = false
+        status = .idle
+        lastErrorMessage = nil
+        metricsRateLimitedUntil = nil
+        observationsRateLimitedUntil = nil
+
+        if !activeThresholdAlerts.isEmpty {
+            let toClear = Array(activeThresholdAlerts)
+            activeThresholdAlerts = []
+            let coordinator = notificationCoordinator
+            Task { [weak self] in
+                guard let self else { return }
+                await coordinator.run {
+                    await self.notifier.clearAlerts(toClear)
+                }
+            }
+        }
+        parkedThresholdAlerts = nil
+
+        settings.hasCompletedOnboarding = false
+        hasCompletedOnboarding = false
+
+        refreshGeneration &+= 1
+        refreshTask?.cancel()
+        timerTask?.cancel()
+
+        draftDisplayName = connection.displayName
+        draftHost = connection.hostString
+        draftPublicKey = connection.publicKey
+        draftSecretKey = ""
+        keychainAccessIssue = nil
     }
 
     private func syncDraftFromConnection() {
@@ -453,10 +668,42 @@ final class AppModel: ObservableObject {
         config.hostString = host
         config.publicKey = publicKey
 
-        // Keychain first: if the write fails, UserDefaults / in-memory connection stay unchanged.
-        // The public key is an identifier, not a secret, and is already persisted with the connection.
-        let secretAccount = KeychainAccount.secretKey(connectionId: config.id)
-        try keychain.setSecret(Data(secret.utf8), account: secretAccount)
+        // Distinguish connection edits from preference-only edits: a threshold
+        // or display-name save must not rewrite Keychain, invalidate the data
+        // session, or spend analytics quota on a refresh.
+        let oldContext = QueryContext(
+            connection: connection,
+            credentialRevision: credentialRevision,
+            now: clock.now()
+        )
+        let newContext = QueryContext(
+            connection: config,
+            credentialRevision: credentialRevision,
+            now: clock.now()
+        )
+        let credentialsChanged = secret != cachedSecretKey
+        let connectionIdentityChanged =
+            oldContext.normalizedHost != newContext.normalizedHost
+            || oldContext.publicKey != newContext.publicKey
+            || credentialsChanged
+        let warningsChanged =
+            costWarning != dailyCostWarning
+            || p95Warning != p95LatencyWarningMs
+            || errorFraction != errorRateWarning
+        let displayChanged = config.displayName != connection.displayName
+
+        // Keychain first, and only when the secret actually changed: if the
+        // write fails, UserDefaults / in-memory connection stay unchanged.
+        // The public key is an identifier, not a secret, and is persisted with the connection.
+        if credentialsChanged {
+            let secretAccount = KeychainAccount.secretKey(connectionId: config.id)
+            try keychain.setSecret(Data(secret.utf8), account: secretAccount)
+            cachedSecretKey = secret
+        }
+
+        if connectionIdentityChanged {
+            credentialRevision &+= 1
+        }
 
         settings.saveConnection(config)
         settings.menuBarMetric = menuBarMetric
@@ -466,17 +713,53 @@ final class AppModel: ObservableObject {
         settings.p95LatencyWarningMs = p95Warning
         settings.errorRateWarning = errorFraction
         connection = config
-        cachedSecretKey = secret
         dailyCostWarning = costWarning
         p95LatencyWarningMs = p95Warning
         errorRateWarning = errorFraction
 
         settings.hasCompletedOnboarding = true
         hasCompletedOnboarding = true
-        testConnectionMessage = "Saved."
-        restartTimer()
-        // Credentials save: force breakdown on first successful connection after save.
-        invalidateAndRefresh(forceBreakdown: true)
+
+        if connectionIdentityChanged {
+            // New identity: drop the previous connection's display state so a
+            // failed refresh can never show project A's values under project B.
+            snapshot = .empty
+            isStale = false
+            metricsRateLimitedUntil = nil
+            observationsRateLimitedUntil = nil
+            lastErrorMessage = nil
+            rescheduleAlertsForNewConnection(oldContext: oldContext)
+            testConnectionMessage = "Saved."
+            restartTimer()
+            invalidateAndRefresh(forceBreakdown: true)
+        } else if warningsChanged || displayChanged {
+            // Preference-only save: re-evaluate alert edges against the new
+            // thresholds without any analytics request or credential write.
+            testConnectionMessage = "Saved."
+            if warningsChanged {
+                processThresholdNotifications(generation: refreshGeneration)
+            }
+        } else {
+            testConnectionMessage = "Saved."
+        }
+    }
+
+    /// Move alert edges to the new connection: park alerts observed for the old
+    /// context (restored if the user returns) and clear posted notifications so
+    /// project A's breach banner cannot linger under project B.
+    private func rescheduleAlertsForNewConnection(oldContext: QueryContext) {
+        if !activeThresholdAlerts.isEmpty {
+            parkedThresholdAlerts = (oldContext, activeThresholdAlerts)
+            let toClear = Array(activeThresholdAlerts)
+            activeThresholdAlerts = []
+            let coordinator = notificationCoordinator
+            Task { [weak self] in
+                guard let self else { return }
+                await coordinator.run {
+                    await self.notifier.clearAlerts(toClear)
+                }
+            }
+        }
     }
 
     // MARK: - Test connection
@@ -485,6 +768,8 @@ final class AppModel: ObservableObject {
         guard !isTestingConnection else { return }
         isTestingConnection = true
         testConnectionMessage = "Testing…"
+        let revision = draftRevision
+        connectionTestState = .testing(revision: revision)
 
         let host = draftHost.trimmingCharacters(in: .whitespacesAndNewlines)
         let publicKey = draftPublicKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -499,12 +784,27 @@ final class AppModel: ObservableObject {
                 }
                 try await self.api.testConnection(host: host, publicKey: publicKey, secretKey: secret)
                 await MainActor.run {
+                    guard self.draftRevision == revision else {
+                        // Fields changed while testing: never show success for a
+                        // draft that no longer exists.
+                        self.isTestingConnection = false
+                        return
+                    }
+                    self.connectionTestState = .success(revision: revision)
                     self.testConnectionMessage = "Connection successful."
                     self.isTestingConnection = false
                 }
             } catch {
                 let mapped = AppError.map(error)
                 await MainActor.run {
+                    guard self.draftRevision == revision else {
+                        self.isTestingConnection = false
+                        return
+                    }
+                    self.connectionTestState = .failure(
+                        revision: revision,
+                        message: mapped.errorDescription ?? "Connection failed."
+                    )
                     self.testConnectionMessage = mapped.errorDescription ?? "Connection failed."
                     self.isTestingConnection = false
                 }
@@ -527,8 +827,8 @@ final class AppModel: ObservableObject {
         refresh(forceBreakdown: true)
     }
 
-    /// - Parameter forceBreakdown: When true (manual / save / launch), always include breakdown.
-    ///   Timer path passes false so breakdown is at most every 4 hours.
+    /// - Parameter forceBreakdown: When true (manual / save / launch), breakdown
+    ///   sections ignore their cadence (429 pauses and backoff still apply).
     func refresh(forceBreakdown: Bool) {
         // Always cancel previous work and bump generation first so stale results cannot apply,
         // even if this call bails out on missing credentials.
@@ -546,51 +846,59 @@ final class AppModel: ObservableObject {
 
         let host = connection.hostString
         let publicKey = connection.publicKey
-        let hostForSnapshot = host
-        let includeBreakdown = RefreshPlanner.shouldFetchBreakdown(
-            now: clock.now(),
-            lastBreakdown: snapshot.breakdownRefreshedAt,
-            force: forceBreakdown
-        )
-        let options = MetricsFetchOptions(includeBreakdown: includeBreakdown)
+        let now = clock.now()
+        let context = currentContext(now: now)
+
+        // Day rollover: a new reporting day starts from an empty display, so
+        // yesterday's sections can never linger as "today" (e.g. failed levels
+        // at 00:01 must not show yesterday's errors under today's totals).
+        if let existing = snapshot.context, !existing.isCompatible(with: context) {
+            if existing.isSameConnection(as: context) {
+                snapshot = .empty
+            }
+        }
+
+        // Per-section scheduling: each section is fetched on its own cadence and
+        // paused independently on 429/backoff. A forced refresh (manual / save /
+        // launch / midnight) always re-fetches totals so the action has a visible
+        // effect; breakdown sections join unless they are under an authoritative
+        // 429 pause or retry backoff.
+        let schedules = scheduleStore.schedules(for: context)
+        let dueSections: Set<MetricsQuerySection>
+        if forceBreakdown {
+            // Manual / save / launch / midnight: fetch every section not under
+            // an authoritative pause or backoff, and always re-fetch totals.
+            dueSections = Set(MetricsQuerySection.allCases).filter { section in
+                let schedule = schedules[section] ?? SectionSchedule()
+                return now >= schedule.nextEligibleAttempt
+            }.union([.totals])
+        } else {
+            // Automatic tick: the scheduler decides each section by its own
+            // cadence and eligibility — nothing is forced.
+            dueSections = sectionScheduler.dueSections(
+                now: now,
+                schedules: schedules,
+                force: []
+            )
+        }
+
+        guard !dueSections.isEmpty else {
+            finishRefreshCancelled()
+            return
+        }
 
         refreshTask = Task { [weak self] in
             guard let self else { return }
+            let result: SectionedFetchResult
             do {
-                let fetchNow = await MainActor.run { self.clock.now() }
-                let metrics = try await self.api.fetchDailyMetrics(
+                result = try await self.api.fetchMetricsSections(
                     host: host,
                     publicKey: publicKey,
                     secretKey: secret,
-                    now: fetchNow,
-                    options: options
-                )
-                await MainActor.run {
-                    guard generation == self.refreshGeneration else { return }
-                    let now = self.clock.now()
-                    var next = self.snapshot
-                    next.mergeFetchResult(
-                        metrics,
-                        includeBreakdown: includeBreakdown,
-                        hostString: hostForSnapshot,
-                        at: now
-                    )
-                    self.snapshot = next
-                    self.isStale = false
-                    self.metricsRateLimitedUntil = nil
-                    self.status = .ok
-                    self.lastErrorMessage = nil
-                    // Edge-triggered local notifications for threshold breaches (session-scoped).
-                    self.processThresholdNotifications(generation: generation)
-                }
-
-                // Best-effort companion: latest activity on the same totals cadence.
-                // Failure must not invalidate metrics already applied above.
-                await self.applyLatestActivityBestEffort(
-                    host: host,
-                    publicKey: publicKey,
-                    secretKey: secret,
-                    generation: generation
+                    context: context,
+                    sections: dueSections,
+                    now: now,
+                    capabilities: self.capabilityCache
                 )
             } catch {
                 let mapped = AppError.map(error)
@@ -600,46 +908,136 @@ final class AppModel: ObservableObject {
                         self.finishRefreshCancelled()
                         return
                     }
-                    if case .rateLimited(let retryAfter) = mapped {
-                        let until = retryAfter ?? self.clock.now().addingTimeInterval(RetryAfterParser.defaultPause)
-                        self.metricsRateLimitedUntil = until
-                        // Keep last successful snapshot; mark stale if we had data.
-                        if self.snapshot.refreshedAt != .distantPast {
-                            self.isStale = true
-                        }
-                        self.status = .rateLimited(until: until)
-                        self.lastErrorMessage = ConnectionStatus.rateLimited(until: until).label
-                        return
-                    }
-                    if mapped.isOfflineLike {
-                        if self.snapshot.refreshedAt != .distantPast {
-                            self.isStale = true
-                        }
-                        self.status = .offline
-                        self.lastErrorMessage = ConnectionStatus.offline.label
-                        return
-                    }
-                    // Keep last successful snapshot; mark stale.
-                    if self.snapshot.refreshedAt != .distantPast {
-                        self.isStale = true
-                    }
-                    self.status = .error(mapped.errorDescription ?? "Refresh failed")
-                    self.lastErrorMessage = mapped.errorDescription
+                    // Whole-pass failure (e.g. cancelled endpoint selection). Treat
+                    // like a totals failure of the same class.
+                    self.applyFetchFailure(mapped, context: context, attemptedAt: now)
                 }
+                return
+            }
+
+            if result.isCancelled {
+                await MainActor.run {
+                    guard generation == self.refreshGeneration else { return }
+                    self.finishRefreshCancelled()
+                }
+                return
+            }
+
+            await MainActor.run {
+                guard generation == self.refreshGeneration else { return }
+                guard self.currentContext().isCompatible(with: context) else { return }
+                self.applySectionedResult(result, context: context, generation: generation)
+            }
+
+            // Best-effort companion: latest activity alongside totals.
+            // Failure must not invalidate metrics already applied above.
+            if dueSections.contains(.totals) {
+                await self.applyLatestActivityBestEffort(
+                    host: host,
+                    publicKey: publicKey,
+                    secretKey: secret,
+                    context: context,
+                    generation: generation
+                )
             }
         }
     }
 
-    /// Fetch latest observation activity; never clears metrics. On 429, pause activity path only.
+    /// Merge a per-section fetch result into the snapshot and schedules.
+    private func applySectionedResult(
+        _ result: SectionedFetchResult,
+        context: QueryContext,
+        generation: UInt64
+    ) {
+        let appliedAt = clock.now()
+
+        for outcome in result.outcomes.values {
+            scheduleStore.apply(outcome, context: context, scheduler: sectionScheduler, at: appliedAt)
+        }
+
+        // Required totals failure: report even when optional sections succeeded.
+        if let totalsOutcome = result.outcome(for: .totals), let error = totalsOutcome.error {
+            if let until = totalsOutcome.rateLimitedUntil {
+                metricsRateLimitedUntil = until
+            }
+            applyFetchFailure(error, context: context, attemptedAt: totalsOutcome.attemptedAt)
+            return
+        }
+
+        snapshot.applyFetchResult(result, hostString: context.normalizedHost, context: context, at: appliedAt)
+
+        // Propagate an optional-section 429 to the shared metrics caption; the
+        // authoritative per-section pause already lives in the schedule store.
+        if let until = result.rateLimitedUntil {
+            metricsRateLimitedUntil = until
+        } else if !result.requestedBreakdown {
+            metricsRateLimitedUntil = nil
+        }
+
+        isStale = false
+        status = .ok
+        lastErrorMessage = nil
+        // Edge-triggered local notifications for threshold breaches (session-scoped).
+        processThresholdNotifications(generation: generation)
+    }
+
+    /// Required-path failure handling: 429 pauses, offline, or error; the last
+    /// successful snapshot stays on screen and is marked stale.
+    private func applyFetchFailure(_ mapped: AppError, context: QueryContext, attemptedAt: Date) {
+        if case .rateLimited(let retryAfter) = mapped {
+            let until = retryAfter ?? clock.now().addingTimeInterval(RetryAfterParser.defaultPause)
+            metricsRateLimitedUntil = until
+            scheduleStore.apply(
+                .failure(.totals, attemptedAt: attemptedAt, error: mapped, rateLimitedUntil: until),
+                context: context,
+                scheduler: sectionScheduler,
+                at: clock.now()
+            )
+            if snapshot.refreshedAt != .distantPast {
+                isStale = true
+            }
+            status = .rateLimited(until: until)
+            lastErrorMessage = ConnectionStatus.rateLimited(until: until).label
+            return
+        }
+        if case .cancelled = mapped {
+            finishRefreshCancelled()
+            return
+        }
+        scheduleStore.apply(
+            .failure(.totals, attemptedAt: attemptedAt, error: mapped),
+            context: context,
+            scheduler: sectionScheduler,
+            at: clock.now()
+        )
+        if mapped.isOfflineLike {
+            if snapshot.refreshedAt != .distantPast {
+                isStale = true
+            }
+            status = .offline
+            lastErrorMessage = ConnectionStatus.offline.label
+            return
+        }
+        if snapshot.refreshedAt != .distantPast {
+            isStale = true
+        }
+        status = .error(mapped.errorDescription ?? "Refresh failed")
+        lastErrorMessage = mapped.errorDescription
+    }
+
+    /// Fetch latest activity; never clears metrics. On 429, pause activity path only.
     private func applyLatestActivityBestEffort(
         host: String,
         publicKey: String,
         secretKey: String,
+        context: QueryContext,
         generation: UInt64
     ) async {
-        // Skip activity while the observations bucket is paused.
+        // Skip while the observations bucket is paused, or when this server has
+        // no core-only activity endpoint (never fall back to content-bearing APIs).
         let skip: Bool = await MainActor.run {
-            !RefreshPlanner.shouldRunAutomaticRefresh(
+            if self.snapshot.activityUnavailable { return true }
+            return !RefreshPlanner.shouldRunAutomaticRefresh(
                 now: self.clock.now(),
                 rateLimitedUntil: self.observationsRateLimitedUntil
             )
@@ -647,24 +1045,36 @@ final class AppModel: ObservableObject {
         if skip { return }
 
         do {
-            let activityAt = try await api.fetchLatestActivity(
+            let activity = try await api.fetchActivityCore(
                 host: host,
                 publicKey: publicKey,
-                secretKey: secretKey
+                secretKey: secretKey,
+                capabilities: capabilityCache,
+                context: context
             )
             await MainActor.run {
                 guard generation == self.refreshGeneration else { return }
+                guard self.currentContext().isCompatible(with: context) else { return }
                 var next = self.snapshot
-                // Successful fetch: stamp refresh time even when the window is empty (nil activity).
-                next.lastActivityAt = activityAt
-                next.lastActivityRefreshedAt = self.clock.now()
+                switch activity {
+                case .fetched(let activityAt):
+                    // Successful fetch: stamp refresh time even when the window is empty (nil activity).
+                    next.lastActivityAt = activityAt
+                    next.lastActivityRefreshedAt = self.clock.now()
+                    next.activityUnavailable = false
+                    self.observationsRateLimitedUntil = nil
+                case .unsupported:
+                    next.lastActivityAt = nil
+                    next.lastActivityRefreshedAt = nil
+                    next.activityUnavailable = true
+                }
                 self.snapshot = next
-                self.observationsRateLimitedUntil = nil
             }
         } catch {
             let mapped = AppError.map(error)
             await MainActor.run {
                 guard generation == self.refreshGeneration else { return }
+                guard self.currentContext().isCompatible(with: context) else { return }
                 if case .cancelled = mapped {
                     return
                 }
@@ -757,11 +1167,12 @@ final class AppModel: ObservableObject {
         thresholdNotificationsEnabled = enabled
         settings.thresholdNotificationsEnabled = enabled
         if enabled {
-            // Authorization prompt when user turns notifications on (or re-enables).
+            // Reconcile live permission (the user may have changed it in System
+            // Settings since the process cached an answer), then evaluate the
+            // current snapshot so an already-breached metric notifies once.
             Task { [weak self] in
                 guard let self else { return }
-                _ = await self.notifier.requestAuthorizationIfNeeded()
-                // Evaluate current snapshot so an already-breached metric notifies once.
+                _ = await self.notifier.reconcileAuthorization()
                 await MainActor.run {
                     self.processThresholdNotifications(generation: self.refreshGeneration)
                 }
@@ -771,10 +1182,24 @@ final class AppModel: ObservableObject {
             let toClear = Array(activeThresholdAlerts)
             activeThresholdAlerts = []
             if !toClear.isEmpty {
+                let coordinator = notificationCoordinator
                 Task { [weak self] in
-                    await self?.notifier.clearAlerts(toClear)
+                    guard let self else { return }
+                    await coordinator.run {
+                        await self.notifier.clearAlerts(toClear)
+                    }
                 }
             }
+        }
+    }
+
+    /// Refresh the live notification authorization (e.g. when the app activates)
+    /// so a System Settings change is picked up without a restart.
+    func reconcileNotificationPermission() {
+        guard thresholdNotificationsEnabled else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            _ = await self.notifier.reconcileAuthorization()
         }
     }
 
@@ -782,6 +1207,10 @@ final class AppModel: ObservableObject {
 
     /// Diff current warnings vs session-active set; fire / clear via injected notifier.
     /// In-app badges always use `thresholdWarnings` independently of this path.
+    /// Transitions are serialized through `notificationCoordinator`, and both the
+    /// generation and the connection context are re-checked after every
+    /// suspension point so a slow authorization await can never deliver a
+    /// superseded breach (or skip a recovery clear after its edge was recorded).
     private func processThresholdNotifications(generation: UInt64) {
         guard thresholdNotificationsEnabled else { return }
 
@@ -794,6 +1223,7 @@ final class AppModel: ObservableObject {
 
         guard !result.fire.isEmpty || !result.clear.isEmpty else { return }
 
+        let context = currentContext()
         // Capture sanitized content on MainActor before hopping into async delivery.
         let firePayloads: [(ThresholdAlert, String, String)] = result.fire.map { alert in
             let content = Self.notificationContent(
@@ -807,29 +1237,42 @@ final class AppModel: ObservableObject {
             return (alert, content.title, content.body)
         }
         let clearList = result.clear
+        let coordinator = notificationCoordinator
 
         Task { [weak self] in
             guard let self else { return }
-            // Drop superseded work after a newer refresh / invalidate.
-            let stillCurrent = await MainActor.run { generation == self.refreshGeneration }
-            guard stillCurrent else { return }
+            await coordinator.run {
+                // Drop superseded work after a newer refresh / invalidate.
+                let stillCurrent = await MainActor.run {
+                    generation == self.refreshGeneration
+                        && self.currentContext().isCompatible(with: context)
+                }
+                guard stillCurrent else { return }
 
-            if !firePayloads.isEmpty {
-                let granted = await self.notifier.requestAuthorizationIfNeeded()
-                guard granted else {
-                    // Denied: silent no-op for posts; in-app badges remain via thresholdWarnings.
-                    // Still clear recovered notifications if any.
-                    if !clearList.isEmpty {
-                        await self.notifier.clearAlerts(clearList)
+                if !firePayloads.isEmpty {
+                    let granted = await self.notifier.requestAuthorizationIfNeeded()
+                    // The authorization await can be arbitrarily slow (user prompt);
+                    // re-validate generation and context before delivering anything.
+                    let stillValid = await MainActor.run {
+                        generation == self.refreshGeneration
+                            && self.currentContext().isCompatible(with: context)
                     }
-                    return
+                    guard stillValid else { return }
+                    guard granted else {
+                        // Denied: silent no-op for posts; in-app badges remain via
+                        // thresholdWarnings. Recovered alerts are still cleared.
+                        if !clearList.isEmpty {
+                            await self.notifier.clearAlerts(clearList)
+                        }
+                        return
+                    }
+                    for (alert, title, body) in firePayloads {
+                        await self.notifier.postAlert(alert, title: title, body: body)
+                    }
                 }
-                for (alert, title, body) in firePayloads {
-                    await self.notifier.postAlert(alert, title: title, body: body)
+                if !clearList.isEmpty {
+                    await self.notifier.clearAlerts(clearList)
                 }
-            }
-            if !clearList.isEmpty {
-                await self.notifier.clearAlerts(clearList)
             }
         }
     }
@@ -1051,8 +1494,12 @@ final class AppModel: ObservableObject {
     }
 
     /// Latest Langfuse observation activity (separate from local refresh time).
-    /// Distinguishes never-fetched ("—") from a successful empty window ("No recent activity").
+    /// Distinguishes never-fetched ("—"), a successful empty window ("No recent
+    /// activity"), and servers with no core-only activity endpoint.
     var lastActivityDisplay: String {
+        if snapshot.activityUnavailable {
+            return "Unavailable on this server"
+        }
         if let activity = snapshot.lastActivityAt {
             let absolute = Formatters.formatAbsoluteTime(activity)
             let relative = Formatters.formatRelativeRefresh(activity)
@@ -1062,5 +1509,21 @@ final class AppModel: ObservableObject {
             return "No recent activity"
         }
         return "—"
+    }
+
+    /// Section freshness for the footer: label + last success per section.
+    var sectionFreshness: [(label: String, date: Date?)] {
+        let context = currentContext()
+        let schedules = scheduleStore.schedules(for: context)
+        func date(for section: MetricsQuerySection, fallback: Date?) -> Date? {
+            schedules[section]?.lastSuccess ?? fallback
+        }
+        return [
+            ("Totals", snapshot.refreshedAt == .distantPast ? nil : snapshot.refreshedAt),
+            ("Health", date(for: .levels, fallback: snapshot.metrics.levelsRefreshedAt)),
+            ("Models", date(for: .models, fallback: snapshot.metrics.modelsRefreshedAt)),
+            ("Chart", date(for: .sparkline, fallback: snapshot.metrics.sparklineRefreshedAt)),
+            ("Activity", snapshot.activityUnavailable ? nil : snapshot.lastActivityRefreshedAt)
+        ]
     }
 }

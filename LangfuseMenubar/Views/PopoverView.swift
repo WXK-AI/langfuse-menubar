@@ -22,10 +22,17 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 10) {
             header
             noticeStack
-            todaySection
-            Divider()
-            metricsCard
-            topModelsCard
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 10) {
+                    todaySection
+                    Divider()
+                    metricsCard
+                    topModelsCard
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollIndicators(.automatic)
+            .frame(maxHeight: Self.detailsMaxHeight)
             footer
         }
         .padding(.horizontal, 14)
@@ -37,6 +44,13 @@ struct PopoverView: View {
                 showSettings()
             }
         }
+    }
+
+    /// Cap the variable-height details area to the visible screen so the header,
+    /// cost summary, and footer actions always stay reachable.
+    private static var detailsMaxHeight: CGFloat {
+        let visible = NSScreen.main?.visibleFrame.height ?? 800
+        return max(280, visible - 260)
     }
 
     // MARK: - Header
@@ -71,9 +85,20 @@ struct PopoverView: View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(items) { notice in
-                    NoticeRow(notice: notice)
+                    NoticeRow(notice: notice) { action in
+                        handleNoticeAction(action)
+                    }
                 }
             }
+        }
+    }
+
+    private func handleNoticeAction(_ action: PopoverNotice.Action) {
+        switch action {
+        case .openSettings:
+            showSettings()
+        case .retryNow:
+            model.refresh()
         }
     }
 
@@ -85,8 +110,15 @@ struct PopoverView: View {
         // its tooltip / accessibility label carry the full message).
         if case .error(let message) = model.status,
            !model.isStale || model.snapshot.refreshedAt == .distantPast {
+            let auth = message.contains("Authentication failed") || message.contains("public and secret keys")
             result.append(
-                PopoverNotice(icon: "exclamationmark.octagon.fill", text: message, role: .critical)
+                PopoverNotice(
+                    icon: "exclamationmark.octagon.fill",
+                    text: message,
+                    role: .critical,
+                    action: auth ? .openSettings : nil,
+                    actionTitle: auth ? "Fix credentials" : nil
+                )
             )
         }
 
@@ -120,7 +152,17 @@ struct PopoverView: View {
             )
         }
 
-        if let caption = model.rateLimitCaption {
+        if let until = model.rateLimitedUntil, until > Date() {
+            result.append(
+                PopoverNotice(
+                    icon: "hourglass",
+                    text: "Rate limited — retry at \(Formatters.formatAbsoluteTime(until))",
+                    role: .caution,
+                    action: .retryNow,
+                    actionTitle: "Retry now"
+                )
+            )
+        } else if let caption = model.rateLimitCaption {
             result.append(PopoverNotice(icon: "hourglass", text: caption, role: .caution))
         }
 
@@ -237,11 +279,11 @@ struct PopoverView: View {
         let change: Double = (today - previous) / previous
         let percent: Double = abs(change) * 100
         if percent < 0.5 {
-            return ("arrow.right", "flat vs yesterday")
+            return ("arrow.right", "flat vs yesterday's full day")
         }
         let rounded: String = percent >= 999 ? "999+" : String(format: "%.0f", percent)
         let symbol: String = change >= 0 ? "arrow.up.right" : "arrow.down.right"
-        return (symbol, "\(rounded)% vs yesterday")
+        return (symbol, "\(rounded)% vs yesterday's full day")
     }
 
     // MARK: - Seven-day chart
@@ -258,9 +300,14 @@ struct PopoverView: View {
         )
 
         let total: Double = known.reduce(0, +)
-        let totalText: String = known.isEmpty
-            ? "—"
-            : Formatters.formatCost(total, style: model.currencyDisplayStyle)
+        let hasUnknownDays = points.contains { $0.cost == nil }
+        let totalText: String
+        if known.isEmpty {
+            totalText = "—"
+        } else {
+            let formatted = Formatters.formatCost(total, style: model.currencyDisplayStyle)
+            totalText = hasUnknownDays ? "\(formatted) (partial)" : formatted
+        }
 
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
@@ -334,13 +381,26 @@ struct PopoverView: View {
             Rectangle()
                 .fill(Color.clear)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                .fill(fill)
-                .frame(height: barHeight)
-                .opacity(dim ? 0.55 : 1)
+            if point.cost == nil {
+                // Unknown day: a marker, not a zero-height bar that reads as $0.
+                RoundedRectangle(cornerRadius: 1, style: .continuous)
+                    .fill(Color.secondary.opacity(0.35))
+                    .frame(height: 2)
+            } else {
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(fill)
+                    .frame(height: barHeight)
+                    .opacity(dim ? 0.55 : 1)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
+        .accessibilityLabel(Self.dayAccessibilityLabel(for: point))
+        .accessibilityAddTraits(.isButton)
+        .focusable()
+        .onTapGesture {
+            hoveredDay = hoveredDay == point.day ? nil : point.day
+        }
         .onHover { inside in
             if inside {
                 hoveredDay = point.day
@@ -348,6 +408,14 @@ struct PopoverView: View {
                 hoveredDay = nil
             }
         }
+    }
+
+    private static func dayAccessibilityLabel(for point: DailyCostPoint) -> String {
+        let day = shortDay(point.day)
+        if let cost = point.cost {
+            return "\(day), cost available"
+        }
+        return "\(day), cost unknown"
     }
 
     private func chartReadout(points: [DailyCostPoint], totalText: String) -> String {
@@ -361,11 +429,17 @@ struct PopoverView: View {
     private func sparklineAccessibilityLabel(points: [DailyCostPoint]) -> String {
         let values = points
             .map { point in
-                let cost = Formatters.formatCost(point.cost, style: model.currencyDisplayStyle)
-                return "\(Self.shortDay(point.day)) \(cost)"
+                guard let cost = point.cost else {
+                    return "\(Self.shortDay(point.day)) unknown"
+                }
+                let formatted = Formatters.formatCost(cost, style: model.currencyDisplayStyle)
+                return "\(Self.shortDay(point.day)) \(formatted)"
             }
             .joined(separator: ", ")
         var label = "Daily cost, last 7 days: \(values)"
+        if points.contains(where: { $0.cost == nil }) {
+            label += ". Total is partial (some days unknown)"
+        }
         if let limit = model.dailyCostWarning, limit > 0 {
             label += ". Threshold \(budgetLimitText)"
         }
@@ -439,10 +513,16 @@ struct PopoverView: View {
         if !items.isEmpty {
             let maxCost = items.map { $0.cost }.max() ?? 0
             VStack(alignment: .leading, spacing: 4) {
-                Text("Top models")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .accessibilityAddTraits(.isHeader)
+                HStack(spacing: 6) {
+                    Text("Top models")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
+                    Text("bars relative to largest")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.tertiary)
+                }
 
                 GroupCard {
                     ForEach(Array(items.enumerated()), id: \.element.id) { entry in
@@ -473,6 +553,7 @@ struct PopoverView: View {
                     .font(.callout)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .help(item.name)
                 Spacer(minLength: 8)
                 Text(model.formatModelCost(item.cost))
                     .font(.callout.weight(.semibold).monospacedDigit())
@@ -535,9 +616,23 @@ struct PopoverView: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                metaRow(title: "Last activity", value: model.lastActivityDisplay)
-                metaRow(title: "Last refresh", value: model.lastRefreshDisplay)
+            // Per-section ages: each value's freshness is discoverable on its own.
+            TimelineView(.periodic(from: .now, by: 60)) { timeline in
+                let now = timeline.date
+                VStack(alignment: .leading, spacing: 2) {
+                    metaRow(title: "Last activity", value: model.lastActivityDisplay)
+                    metaRow(title: "Last refresh", value: model.lastRefreshDisplay)
+                    ForEach(model.sectionFreshness, id: \.label) { entry in
+                        if let date = entry.date {
+                            metaRow(
+                                title: entry.label,
+                                value: Formatters.formatRelativeRefresh(date, now: now)
+                            )
+                        } else {
+                            metaRow(title: entry.label, value: "—")
+                        }
+                    }
+                }
             }
 
             Divider()
@@ -800,15 +895,23 @@ private enum NoticeRole {
 }
 
 private struct PopoverNotice: Identifiable {
+    enum Action {
+        case openSettings
+        case retryNow
+    }
+
     let icon: String
     let text: String
     let role: NoticeRole
+    var action: Action? = nil
+    var actionTitle: String? = nil
 
     var id: String { icon + text }
 }
 
 private struct NoticeRow: View {
     let notice: PopoverNotice
+    var onAction: ((PopoverNotice.Action) -> Void)? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: 6) {
@@ -821,6 +924,13 @@ private struct NoticeRow: View {
                 .foregroundStyle(notice.role.textColor)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
+            if let action = notice.action, let title = notice.actionTitle {
+                Button(title) {
+                    onAction?(action)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+            }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
@@ -836,7 +946,7 @@ private struct NoticeRow: View {
 
 // MARK: - Budget bar
 
-/// CodexBar-style labeled limit bar: caption row ("Daily limit" / "38% of
+/// CodexBar-style labeled limit bar: caption row ("Daily budget" / "38% of
 /// $20.00 · $12.40 left") over a thin tinted track.
 private struct BudgetBar: View {
     let fraction: Double
@@ -847,7 +957,7 @@ private struct BudgetBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Text("Daily limit")
+                Text("Daily budget")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 8)
@@ -868,7 +978,7 @@ private struct BudgetBar: View {
             .frame(height: 5)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Daily limit: \(captionText)")
+        .accessibilityLabel("Daily budget: \(captionText)")
     }
 
     private var captionText: String {

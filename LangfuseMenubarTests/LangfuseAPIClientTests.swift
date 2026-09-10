@@ -745,7 +745,10 @@ final class LangfuseAPIClientTests: XCTestCase {
         }
     }
 
-    func testFetchLatestActivityV2NotFoundFallsBackToLegacyEndpoint() async throws {
+    /// Privacy contract: a server without the v2 core-fields endpoint reports
+    /// `.unsupported`; the app must NOT fall back to the legacy observations
+    /// endpoint, which returns content-bearing rows (input/output/metadata).
+    func testFetchLatestActivityV2NotFoundReportsUnsupportedWithoutLegacyRequest() async throws {
         let lock = NSLock()
         var capturedURLs: [URL] = []
         URLProtocolMock.requestHandler = { [weak self] request in
@@ -754,39 +757,24 @@ final class LangfuseAPIClientTests: XCTestCase {
             lock.withLock {
                 capturedURLs.append(url)
             }
-            if url.path == "/api/public/v2/observations" {
-                return try self.okResponse(for: request, body: "missing", status: 404)
-            }
-            XCTAssertEqual(url.path, "/api/public/observations")
-            return try self.okResponse(
-                for: request,
-                body: #"{"data":[{"startTime":"2025-02-03T04:05:06.000Z"}]}"#
-            )
+            XCTAssertEqual(url.path, "/api/public/v2/observations")
+            return try self.okResponse(for: request, body: "missing", status: 404)
         }
 
-        let activity = try await client.fetchLatestActivity(
+        let result = try await client.fetchActivityCore(
             host: "https://example.test",
             publicKey: "pk",
             secretKey: "sk"
         )
 
-        XCTAssertEqual(
-            activity,
-            ObservationsResponseDecoder.parseISO8601("2025-02-03T04:05:06.000Z")
-        )
+        XCTAssertEqual(result, .unsupported)
         let urls = lock.withLock { capturedURLs }
-        XCTAssertEqual(urls.count, 2)
+        XCTAssertEqual(urls.count, 1, "exactly one core-only request; no legacy fallback")
         XCTAssertEqual(urls[0].path, "/api/public/v2/observations")
-        XCTAssertEqual(urls[1].path, "/api/public/observations")
-
-        let legacyItems = URLComponents(
-            url: urls[1],
-            resolvingAgainstBaseURL: false
-        )?.queryItems ?? []
-        XCTAssertNil(legacyItems.first(where: { $0.name == "fields" }))
-        XCTAssertEqual(legacyItems.first(where: { $0.name == "limit" })?.value, "1")
-        XCTAssertNotNil(legacyItems.first(where: { $0.name == "fromStartTime" })?.value)
-        XCTAssertNotNil(legacyItems.first(where: { $0.name == "toStartTime" })?.value)
+        XCTAssertFalse(
+            urls.contains { $0.path == "/api/public/observations" },
+            "the content-bearing legacy observations endpoint must never be requested"
+        )
     }
 
     func testFetchLatestActivityUnauthorizedDoesNotTryLegacyEndpoint() async {

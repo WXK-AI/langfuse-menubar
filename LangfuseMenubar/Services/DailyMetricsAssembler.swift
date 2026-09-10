@@ -51,7 +51,15 @@ enum DailyMetricsAssembler {
         let levelsOK = levels != nil
         let sparklineOK = sparkline != nil
         let topModels = models.map { Self.topModels(from: $0) } ?? []
-        let errorCount: Double? = levels.map { Self.errorCount(from: $0) }
+        let bounds = DateRangeCalculator.localDayBounds(now: now, calendar: calendar)
+        let health: HealthSample? = levels.flatMap {
+            Self.healthSample(
+                from: $0,
+                windowStart: bounds.start,
+                windowEnd: bounds.end,
+                sampledAt: now
+            )
+        }
         let sparklinePoints = sparkline.map {
             Self.dailyCostPoints(from: $0, now: now, calendar: calendar)
         } ?? []
@@ -62,30 +70,18 @@ enum DailyMetricsAssembler {
             observationCount: first?.countCount,
             avgLatencyMs: first?.avgLatency,
             p95LatencyMs: first?.p95Latency,
-            errorCount: errorCount,
+            errorCount: health?.errorCount,
             topModels: topModels,
             sparkline: sparklinePoints,
             totalsRefreshedAt: now,
             modelsRefreshedAt: modelsOK ? now : nil,
             levelsRefreshedAt: levelsOK ? now : nil,
             sparklineRefreshedAt: sparklineOK ? now : nil,
+            health: health,
             compatibilityDegraded: compatibilityDegraded,
             modelsQuerySucceeded: modelsOK,
             levelsQuerySucceeded: levelsOK,
             sparklineQuerySucceeded: sparklineOK
-        )
-    }
-
-    /// Assemble breakdown-only pack from models + levels responses.
-    static func assembleBreakdown(
-        models: MetricsResponse?,
-        levels: MetricsResponse?,
-        now: Date = Date()
-    ) -> BreakdownMetrics {
-        BreakdownMetrics(
-            topModels: models.map { topModels(from: $0) } ?? [],
-            errorCount: levels.map { errorCount(from: $0) },
-            refreshedAt: now
         )
     }
 
@@ -126,6 +122,7 @@ enum DailyMetricsAssembler {
         }
         if levelsOK {
             result.errorCount = fetched.errorCount
+            result.health = fetched.health
             result.levelsRefreshedAt = fetched.levelsRefreshedAt ?? date
         }
         if sparklineOK {
@@ -134,6 +131,54 @@ enum DailyMetricsAssembler {
         }
         result.clearFetchMetadata()
         return result
+    }
+
+    /// Build a health sample from the count-by-level response: ERROR tally and
+    /// total observations come from the same rows, so the pair is always
+    /// consistent. Rows with a blank/missing level are excluded from the total
+    /// (the default level is non-error); malformed numeric rows make the whole
+    /// sample invalid rather than manufacturing zero errors.
+    static func healthSample(
+        from levels: MetricsResponse,
+        windowStart: Date,
+        windowEnd: Date,
+        sampledAt: Date
+    ) -> HealthSample? {
+        var errorCount: Double = 0
+        var total: Double = 0
+        for row in levels.data {
+            let level = row.dimensionValue("level")?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .uppercased() ?? ""
+            guard !level.isEmpty, let count = row.countCount else { return nil }
+            total += count
+            if level == "ERROR" {
+                errorCount += count
+            }
+        }
+        return HealthSample(
+            errorCount: errorCount,
+            totalObservations: total,
+            windowStart: windowStart,
+            windowEnd: windowEnd,
+            sampledAt: sampledAt
+        )
+    }
+
+    // MARK: - Section helpers (public for the sectioned fetch path)
+
+    /// Top-models list from a cost-by-model response (enriched or legacy).
+    static func modelCosts(from models: MetricsResponse) -> [ModelCost] {
+        topModels(from: models)
+    }
+
+    /// Seven-day sparkline points from a time-dimension response.
+    static func sparklinePoints(
+        from response: MetricsResponse,
+        now: Date,
+        calendar: Calendar
+    ) -> [DailyCostPoint] {
+        dailyCostPoints(from: response, now: now, calendar: calendar)
     }
 
     // MARK: - Private helpers
@@ -161,19 +206,6 @@ enum DailyMetricsAssembler {
         // Safety net if API order is wrong or client filtered out of order.
         candidates.sort { $0.cost > $1.cost }
         return Array(candidates.prefix(5))
-    }
-
-    private static func errorCount(from levels: MetricsResponse) -> Double {
-        var total: Double = 0
-        for row in levels.data {
-            let level = row.dimensionValue("level")?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .uppercased()
-            if level == "ERROR" {
-                total += row.countCount ?? 0
-            }
-        }
-        return total
     }
 
     private static func dailyCostPoints(

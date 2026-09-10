@@ -1,0 +1,2350 @@
+{
+  "schemaVersion": 1,
+  "mode": "demo",
+  "generatedAt": "2026-09-09T15:00:00Z",
+  "query": {
+    "startDay": "2026-03-12",
+    "endDay": "2026-09-09",
+    "timeZone": "Asia/Kuala_Lumpur",
+    "sourceIds": [
+      "demo-codex"
+    ],
+    "metric": "tokens"
+  },
+  "sources": [
+    {
+      "id": "demo-codex",
+      "displayName": "Codex · Demo account",
+      "harnessId": "openai.codex",
+      "providerId": "openai",
+      "accountId": "demo-openai-account",
+      "state": "disconnected",
+      "capabilities": [
+        "tokenHistory",
+        "quotaWindows"
+      ],
+      "collectionStartDay": null,
+      "lastSuccessAt": null,
+      "overlapPolicy": "primary",
+      "coverageNote": "Demo: connect this source to begin collecting."
+    },
+    {
+      "id": "demo-claude",
+      "displayName": "Claude Code · Demo account",
+      "harnessId": "anthropic.claude-code",
+      "providerId": "anthropic",
+      "accountId": "demo-anthropic-account",
+      "state": "disconnected",
+      "capabilities": [
+        "quotaWindows"
+      ],
+      "collectionStartDay": null,
+      "lastSuccessAt": null,
+      "overlapPolicy": "supplemental",
+      "coverageNote": "Demo: connect this source to begin collecting."
+    }
+  ],
+  "cards": [
+    {
+      "id": "todayTokens",
+      "title": "Today’s tokens",
+      "measure": {
+        "value": null,
+        "unit": "tokens",
+        "basis": "unavailable",
+        "coverage": "unavailable"
+      },
+      "sourceIds": [],
+      "detail": "Connect a source to view this measure."
+    },
+    {
+      "id": "periodTokens",
+      "title": "Tokens in selected period",
+      "measure": {
+        "value": null,
+        "unit": "tokens",
+        "basis": "unavailable",
+        "coverage": "unavailable"
+      },
+      "sourceIds": [],
+      "detail": "Connect a source to view this measure."
+    },
+    {
+      "id": "activeDays",
+      "title": "Observed active days",
+      "measure": {
+        "value": null,
+        "unit": "days",
+        "basis": "unavailable",
+        "coverage": "unavailable"
+      },
+      "sourceIds": [],
+      "detail": "Connect a source to view this measure."
+    },
+    {
+      "id": "apiEquivalent",
+      "title": "API-equivalent estimate",
+      "measure": {
+        "value": null,
+        "unit": "USD",
+        "basis": "unavailable",
+        "coverage": "unavailable"
+      },
+      "sourceIds": [],
+      "detail": "Connect a source to view this measure."
+    }
+  ],
+  "heatmap": {
+    "metric": "tokens",
+    "unit": "tokens",
+    "timeZone": "Asia/Kuala_Lumpur",
+    "days": [
+      {
+        "day": "2026-03-12",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-13",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-14",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-15",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-16",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-17",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-18",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-19",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-20",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-21",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-22",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-23",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-24",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-25",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-26",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-27",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-28",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-29",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-30",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-31",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-01",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-02",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-03",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-04",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-05",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-06",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-07",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-08",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-09",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-10",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-11",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-12",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-13",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-14",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-15",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-16",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-17",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-18",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-19",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-20",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-21",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-22",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-23",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-24",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-25",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-26",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-27",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-28",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-29",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-30",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-01",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-02",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-03",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-04",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-05",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-06",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-07",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-08",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-09",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-10",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-11",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-12",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-13",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-14",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-15",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-16",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-17",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-18",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-19",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-20",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-21",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-22",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-23",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-24",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-25",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-26",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-27",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-28",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-29",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-30",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-31",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-01",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-02",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-03",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-04",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-05",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-06",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-07",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-08",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-09",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-10",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-11",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-12",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-13",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-14",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-15",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-16",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-17",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-18",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-19",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-20",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-21",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-22",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-23",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-24",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-25",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-26",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-27",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-28",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-29",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-30",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-01",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-02",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-03",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-04",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-05",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-06",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-07",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-08",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-09",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-10",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-11",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-12",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-13",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-14",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-15",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-16",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-17",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-18",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-19",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-20",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-21",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-22",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-23",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-24",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-25",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-26",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-27",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-28",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-29",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-30",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-31",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-01",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-02",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-03",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-04",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-05",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-06",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-07",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-08",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-09",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-10",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-11",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-12",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-13",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-14",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-15",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-16",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-17",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-18",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-19",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-20",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-21",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-22",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-23",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-24",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-25",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-26",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-27",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-28",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-29",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-30",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-31",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-09-01",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-09-02",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-09-03",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-09-04",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-09-05",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-09-06",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-09-07",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-09-08",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-09-09",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      }
+    ]
+  },
+  "trend": {
+    "metric": "tokens",
+    "unit": "tokens",
+    "days": [
+      {
+        "day": "2026-03-12",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-13",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-14",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-15",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-16",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-17",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-18",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-19",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-20",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-21",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-22",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-23",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-24",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-25",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-26",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-27",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-28",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-29",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-30",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-31",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-01",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-02",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-03",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-04",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-05",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-06",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-07",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-08",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-09",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-10",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-11",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-12",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-13",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-14",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-15",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-16",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-17",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-18",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-19",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-20",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-21",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-22",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-23",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-24",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-25",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-26",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-27",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-28",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-29",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-30",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-01",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-02",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-03",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-04",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-05",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-06",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-07",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-08",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-09",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-10",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-11",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-12",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-13",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-14",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-15",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-16",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-17",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-18",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-19",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-20",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-21",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-22",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-23",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-24",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-25",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-26",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-27",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-28",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-29",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-30",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-31",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-01",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-02",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-03",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-04",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-05",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-06",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-07",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-08",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-09",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-10",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-11",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-12",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-13",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-14",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-15",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-16",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-17",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-18",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-19",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-20",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-21",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-22",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-23",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-24",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-25",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-26",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-27",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-28",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-29",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-30",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-01",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-02",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-03",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-04",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-05",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-06",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-07",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-08",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-09",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-10",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-11",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-12",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-13",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-14",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-15",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-16",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-17",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-18",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-19",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-20",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-21",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-22",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-23",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-24",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-25",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-26",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-27",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-28",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-29",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-30",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-31",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-01",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-02",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-03",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-04",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-05",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-06",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-07",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-08",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-09",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-10",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-11",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-12",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-13",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-14",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-15",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-16",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-17",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-18",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-19",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-20",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-21",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-22",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-23",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-24",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-25",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-26",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-27",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-28",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-29",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-30",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-31",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-09-01",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-09-02",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-09-03",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-09-04",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-09-05",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-09-06",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-09-07",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-09-08",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-09-09",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      }
+    ]
+  },
+  "breakdowns": [
+    {
+      "id": "tools",
+      "title": "Usage by tool",
+      "metric": "tokens",
+      "unit": "tokens",
+      "coverage": "unavailable",
+      "rows": []
+    },
+    {
+      "id": "models",
+      "title": "Usage by model",
+      "metric": "tokens",
+      "unit": "tokens",
+      "coverage": "unavailable",
+      "rows": []
+    },
+    {
+      "id": "projects",
+      "title": "Usage by project",
+      "metric": "tokens",
+      "unit": "tokens",
+      "coverage": "unavailable",
+      "rows": []
+    }
+  ],
+  "quotaAccounts": [
+    {
+      "accountId": "demo-openai-account",
+      "providerId": "openai",
+      "displayName": "OpenAI · Demo account",
+      "planName": "Demo subscription",
+      "bucketScopeId": "demo-openai-account/codex",
+      "sourceId": "demo-codex",
+      "state": "disconnected",
+      "origin": "push",
+      "observedAt": null,
+      "staleAfter": null,
+      "windows": []
+    },
+    {
+      "accountId": "demo-anthropic-account",
+      "providerId": "anthropic",
+      "displayName": "Anthropic · Demo account",
+      "planName": "Demo subscription",
+      "bucketScopeId": "demo-anthropic-account/subscription",
+      "sourceId": "demo-claude",
+      "state": "disconnected",
+      "origin": "session",
+      "observedAt": null,
+      "staleAfter": null,
+      "windows": []
+    }
+  ],
+  "insights": []
+}
+

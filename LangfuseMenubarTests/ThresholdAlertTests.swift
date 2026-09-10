@@ -83,10 +83,18 @@ final class ThresholdNotificationContentTests: XCTestCase {
     }
 
     func testP95AndErrorRateBodies() {
-        let metrics = DailyMetrics(
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        var metrics = DailyMetrics(
             observationCount: 100,
             p95LatencyMs: 1_500,
             errorCount: 8
+        )
+        metrics.health = HealthSample(
+            errorCount: 8,
+            totalObservations: 100,
+            windowStart: now,
+            windowEnd: now,
+            sampledAt: now
         )
         let p95 = AppModel.notificationContent(
             for: .p95Latency,
@@ -372,6 +380,10 @@ final class MockThresholdNotifier: ThresholdNotifying, @unchecked Sendable {
         }
     }
 
+    func reconcileAuthorization() async -> Bool {
+        lock.withLock { authorizationGranted }
+    }
+
     func postAlert(_ alert: ThresholdAlert, title: String, body: String) async {
         lock.withLock {
             _posted.append(PostedAlert(alert: alert, title: title, body: body))
@@ -441,6 +453,64 @@ private final class ControllableAPIClient: LangfuseAPIClienting, @unchecked Send
         return try item.get()
     }
 
+    func fetchMetricsSections(
+        host: String,
+        publicKey: String,
+        secretKey: String,
+        context: QueryContext,
+        sections: Set<MetricsQuerySection>,
+        now: Date,
+        capabilities: CapabilityCache?
+    ) async throws -> SectionedFetchResult {
+        let item: Result<DailyMetrics, Error>? = lock.withLock {
+            if metricsQueue.isEmpty { return nil }
+            return metricsQueue.removeFirst()
+        }
+        guard let item else {
+            var empty = SectionedFetchResult(
+                totals: DailyMetrics(totalCost: 0, totalsRefreshedAt: now)
+            )
+            for section in sections {
+                empty.record(.success(section, attemptedAt: now))
+            }
+            return empty
+        }
+        let metrics = try item.get()
+        var result = SectionedFetchResult(
+            totals: DailyMetrics(
+                totalCost: metrics.totalCost,
+                totalTokens: metrics.totalTokens,
+                observationCount: metrics.observationCount,
+                avgLatencyMs: metrics.avgLatencyMs,
+                p95LatencyMs: metrics.p95LatencyMs,
+                totalsRefreshedAt: now
+            ),
+            compatibilityDegraded: metrics.compatibilityDegraded
+        )
+        result.record(.success(.totals, attemptedAt: now))
+        if sections.contains(.models) {
+            result.topModels = metrics.modelsQuerySucceeded == true ? metrics.topModels : nil
+            result.record(.success(.models, attemptedAt: now))
+        }
+        if sections.contains(.levels) {
+            if metrics.levelsQuerySucceeded == true, let errorCount = metrics.errorCount {
+                result.health = HealthSample(
+                    errorCount: errorCount,
+                    totalObservations: metrics.observationCount ?? 0,
+                    windowStart: now,
+                    windowEnd: now,
+                    sampledAt: now
+                )
+            }
+            result.record(.success(.levels, attemptedAt: now))
+        }
+        if sections.contains(.sparkline) {
+            result.sparkline = metrics.sparklineQuerySucceeded == true ? metrics.sparkline : nil
+            result.record(.success(.sparkline, attemptedAt: now))
+        }
+        return result
+    }
+
     func fetchLatestActivity(
         host: String,
         publicKey: String,
@@ -452,6 +522,21 @@ private final class ControllableAPIClient: LangfuseAPIClienting, @unchecked Send
         }
         guard let item else { return nil }
         return try item.get()
+    }
+
+    func fetchActivityCore(
+        host: String,
+        publicKey: String,
+        secretKey: String,
+        capabilities: CapabilityCache?,
+        context: QueryContext?
+    ) async throws -> ActivityFetchResult {
+        let item: Result<Date?, Error>? = lock.withLock {
+            if activityQueue.isEmpty { return nil }
+            return activityQueue.removeFirst()
+        }
+        guard let item else { return .fetched(nil) }
+        return .fetched(try item.get())
     }
 }
 

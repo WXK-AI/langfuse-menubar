@@ -3,8 +3,24 @@ import AppKit
 
 @main
 struct LangfuseMenubarApp: App {
-    @StateObject private var model = AppModel(startsAutomatically: true)
+    @StateObject private var model: AppModel
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
+    init() {
+        // `-fixture <name>` launches a demo model with no Keychain, network,
+        // notification, or launch-at-login side effects (UI snapshots, QA).
+        let args = ProcessInfo.processInfo.arguments
+        let initial: AppModel
+        if let index = args.firstIndex(of: "-fixture"), index + 1 < args.count {
+            initial = AppModel.fixture(args[index + 1])
+        } else {
+            initial = AppModel(startsAutomatically: true)
+        }
+        _model = StateObject(wrappedValue: initial)
+        appDelegate.onDidBecomeActive = { [initial] in
+            initial.reconcileNotificationPermission()
+        }
+    }
 
     var body: some Scene {
         MenuBarExtra {
@@ -23,7 +39,7 @@ struct LangfuseMenubarApp: App {
                     .monospacedDigit()
                     .fixedSize()
                     .id(nativeMenuBarTitle)
-                    .accessibilityLabel("Langfuse, \(nativeMenuBarTitle)")
+                    .accessibilityLabel("Langfuse, \(menuBarAccessibilityStatus)")
             }
         }
         .menuBarExtraStyle(.window)
@@ -36,7 +52,26 @@ struct LangfuseMenubarApp: App {
     }
 
     private var nativeMenuBarTitle: String {
-        return model.menuBarTitle + (model.hasAnyThresholdWarning ? " !" : "")
+        var title = model.menuBarTitle
+        if model.hasAnyThresholdWarning {
+            title += " !"
+        }
+        // Compact stale cue: a value that no longer refreshes must not look healthy.
+        if model.isStale || model.isRateLimited {
+            title += " ◌"
+        }
+        return title
+    }
+
+    private var menuBarAccessibilityStatus: String {
+        var status = nativeMenuBarTitle
+        if model.isStale {
+            status += ", showing stale data"
+        }
+        if model.isRateLimited {
+            status += ", rate limited"
+        }
+        return status
     }
 }
 
@@ -44,9 +79,15 @@ struct LangfuseMenubarApp: App {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let activationPolicyController = ActivationPolicyController()
+    /// Reconciles notification permission when the app activates.
+    var onDidBecomeActive: (() -> Void)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        onDidBecomeActive?()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

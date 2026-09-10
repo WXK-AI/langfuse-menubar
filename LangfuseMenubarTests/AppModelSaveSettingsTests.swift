@@ -203,12 +203,34 @@ private struct NoopAPIClient: LangfuseAPIClienting {
         DailyMetrics.empty
     }
 
+    func fetchMetricsSections(
+        host: String,
+        publicKey: String,
+        secretKey: String,
+        context: QueryContext,
+        sections: Set<MetricsQuerySection>,
+        now: Date,
+        capabilities: CapabilityCache?
+    ) async throws -> SectionedFetchResult {
+        SectionedFetchResult()
+    }
+
     func fetchLatestActivity(
         host: String,
         publicKey: String,
         secretKey: String
     ) async throws -> Date? {
         nil
+    }
+
+    func fetchActivityCore(
+        host: String,
+        publicKey: String,
+        secretKey: String,
+        capabilities: CapabilityCache?,
+        context: QueryContext?
+    ) async throws -> ActivityFetchResult {
+        .fetched(nil)
     }
 }
 

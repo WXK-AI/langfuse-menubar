@@ -1,8 +1,10 @@
 name: LangfuseMenubar
 options:
   bundleIdPrefix: com.local
-  xcodeVersion: "15.4"
-  projectFormat: xcode15_3
+  # CI runs macos-15 whose default toolchain is Xcode 16; the `\.openSettings`
+  # environment API requires the Xcode 16 SDK to compile (macOS 14+ at runtime).
+  xcodeVersion: "16.0"
+  projectFormat: xcode16
   deploymentTarget:
     macOS: "14.0"
   createIntermediateGroups: true
@@ -32,7 +34,10 @@ targets:
         CODE_SIGN_ENTITLEMENTS: LangfuseMenubar/Resources/LangfuseMenubar.entitlements
         COMBINE_HIDPI_IMAGES: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        ENABLE_TESTABILITY: YES
+      configs:
+        # Hosted tests run against the Debug configuration only; Release stays clean.
+        Debug:
+          ENABLE_TESTABILITY: YES
     entitlements:
       path: LangfuseMenubar/Resources/LangfuseMenubar.entitlements
       properties:

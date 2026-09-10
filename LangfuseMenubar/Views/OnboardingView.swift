@@ -16,27 +16,17 @@ struct OnboardingView: View {
             }
 
             Form {
-                TextField("Display name", text: $model.draftDisplayName)
-                    .textFieldStyle(.roundedBorder)
-                TextField("Host URL", text: $model.draftHost)
-                    .textFieldStyle(.roundedBorder)
-                TextField("Public key", text: $model.draftPublicKey)
-                    .textFieldStyle(.roundedBorder)
-                SecureField("Secret key", text: $model.draftSecretKey)
-                    .textFieldStyle(.roundedBorder)
+                ConnectionFormFields()
             }
             .formStyle(.grouped)
 
-            if let message = model.testConnectionMessage {
-                Text(message)
-                    .font(.callout)
-                    .foregroundStyle(testMessageColor(message))
-            }
+            ConnectionTestStateView(state: model.connectionTestState)
 
             if let errorMessage {
                 Text(errorMessage)
                     .font(.callout)
                     .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             HStack {
@@ -60,21 +50,26 @@ struct OnboardingView: View {
                 .keyboardShortcut(.defaultAction)
             }
 
-            Text("Hosts: https://cloud.langfuse.com (EU), https://us.cloud.langfuse.com (US), or your self-hosted base URL.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Pick your host, then create API keys in Langfuse → Project Settings → API Keys.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 12) {
+                    hostPresetButton(title: "EU Cloud", host: "https://cloud.langfuse.com")
+                    hostPresetButton(title: "US Cloud", host: "https://us.cloud.langfuse.com")
+                }
+            }
         }
         .padding(20)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private func testMessageColor(_ message: String) -> Color {
-        if message.hasPrefix("Connection successful") {
-            return .green
+    private func hostPresetButton(title: String, host: String) -> some View {
+        Button(title) {
+            model.draftHost = host
         }
-        if message == "Testing…" {
-            return .secondary
-        }
-        return .orange
+        .buttonStyle(.bordered)
+        .controlSize(.small)
     }
 }

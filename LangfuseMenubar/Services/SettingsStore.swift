@@ -20,6 +20,8 @@ protocol SettingsStoreing: AnyObject {
     var launchAtLoginDesired: Bool { get set }
     /// When true, post local macOS notifications on threshold breach edges. Default on.
     var thresholdNotificationsEnabled: Bool { get set }
+    /// Request-budget preset driving per-section cadences.
+    var requestBudget: RequestBudgetPreset { get set }
 }
 
 final class SettingsStore: SettingsStoreing, @unchecked Sendable {
@@ -40,6 +42,7 @@ final class SettingsStore: SettingsStoreing, @unchecked Sendable {
         static let errorRateWarning = "errorRateWarning"
         static let launchAtLoginDesired = "launchAtLoginDesired"
         static let thresholdNotificationsEnabled = "thresholdNotificationsEnabled"
+        static let requestBudget = "requestBudget"
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -149,6 +152,18 @@ final class SettingsStore: SettingsStoreing, @unchecked Sendable {
             return defaults.bool(forKey: key(Key.thresholdNotificationsEnabled))
         }
         set { defaults.set(newValue, forKey: key(Key.thresholdNotificationsEnabled)) }
+    }
+
+    /// Request-budget preset. Default `conservative` (30 min totals / 6 h breakdown).
+    var requestBudget: RequestBudgetPreset {
+        get {
+            if let raw = defaults.string(forKey: key(Key.requestBudget)),
+               let preset = RequestBudgetPreset(rawValue: raw) {
+                return preset
+            }
+            return .conservative
+        }
+        set { defaults.set(newValue.rawValue, forKey: key(Key.requestBudget)) }
     }
 
     func loadConnection() -> ConnectionConfig {

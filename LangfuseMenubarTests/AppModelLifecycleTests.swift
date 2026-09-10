@@ -72,11 +72,12 @@ final class AppModelLifecycleTests: XCTestCase {
 
         api.enqueueMetrics(.success(Self.metrics(cost: 7, now: t0, fullBreakdown: true)))
         api.enqueueActivity(.success(nil))
-        // saveSettings writes keychain then invalidateAndRefresh(forceBreakdown: true).
+        // A credential change bumps the context revision and forces a refresh;
+        // the in-flight pre-save result can never apply afterwards.
         model.draftDisplayName = "Prod"
         model.draftHost = "https://cloud.langfuse.com"
         model.draftPublicKey = "pk-test"
-        model.draftSecretKey = "sk-test"
+        model.draftSecretKey = "sk-test-2"
         try model.saveSettings()
         await waitUntil { model.status == .ok }
 
@@ -155,12 +156,15 @@ final class AppModelLifecycleTests: XCTestCase {
         XCTAssertEqual(model.rateLimitCaption, "Activity paused (rate limited)")
     }
 
-    // MARK: - 4. Partial breakdown retry
+    // MARK: - 4. Partial breakdown: per-section scheduling
 
+    /// A failing section no longer holds back its siblings: after a models
+    /// failure, the next automatic tick retries models (totals rides along on
+    /// its own cadence) while the healthy levels section keeps its data and is
+    /// not refetched until its full cadence elapses.
     func testPartialBreakdownPreservesFailedSectionAndRefetchesWhenDue() async throws {
         let model = makeConfiguredModel()
         let seedModelsAt = t0.addingTimeInterval(-3_600) // 1h ago
-        let seedLevelsAt = seedModelsAt
 
         // First full success establishes both section stamps.
         api.enqueueMetrics(.success(Self.metrics(
@@ -176,7 +180,7 @@ final class AppModelLifecycleTests: XCTestCase {
         model.refresh(forceBreakdown: true)
         await waitUntil { model.snapshot.modelsRefreshedAt != nil }
         XCTAssertEqual(model.snapshot.modelsRefreshedAt, seedModelsAt)
-        XCTAssertEqual(model.snapshot.levelsRefreshedAt, seedLevelsAt)
+        XCTAssertEqual(model.snapshot.levelsRefreshedAt, seedModelsAt)
 
         // Partial: models fail, levels OK — models stamp stays old, levels advances.
         let partialAt = try XCTUnwrap(t0)
@@ -197,22 +201,32 @@ final class AppModelLifecycleTests: XCTestCase {
         XCTAssertEqual(model.snapshot.modelsRefreshedAt, seedModelsAt)
         XCTAssertEqual(model.snapshot.levelsRefreshedAt, partialAt)
         XCTAssertEqual(model.snapshot.metrics.errorCount, 4)
-        // Combined cadence gate uses min(models, levels) == seedModelsAt.
         XCTAssertEqual(model.snapshot.breakdownRefreshedAt, seedModelsAt)
 
-        // Within 4h of min stamp: timer path should NOT include breakdown.
-        clock.instant = seedModelsAt.addingTimeInterval(3 * 3600)
+        // Past the models backoff (~1–2 min) but inside the totals cadence, an
+        // automatic tick retries the failed models section alone; levels is
+        // still fresh for hours and is NOT requested.
+        clock.instant = partialAt.addingTimeInterval(150)
         let callsBefore = api.metricsCallCount
-        api.enqueueMetrics(.success(Self.metrics(cost: 3, now: clock.instant, fullBreakdown: false)))
+        api.enqueueMetrics(.success(Self.metrics(
+            cost: 3,
+            now: clock.instant,
+            fullBreakdown: true,
+            modelsOK: true,
+            levelsOK: true,
+            topModels: [ModelCost(name: "gpt-4", cost: 2)]
+        )))
         api.enqueueActivity(.success(nil))
         model.timerTickForTesting()
         await waitUntil { self.api.metricsCallCount > callsBefore }
+        XCTAssertEqual(api.sectionCalls.last, [.models])
+        let expectedModelsStamp = try XCTUnwrap(clock.instant)
+        await waitUntil { model.snapshot.modelsRefreshedAt == expectedModelsStamp }
+        XCTAssertEqual(model.snapshot.levelsRefreshedAt, partialAt, "healthy section not refetched")
 
-        let midCall = api.metricsCalls.last
-        XCTAssertEqual(midCall?.options.includeBreakdown, false)
-
-        // At/after 4h from min stamp: breakdown is due again on automatic path.
-        clock.instant = seedModelsAt.addingTimeInterval(4 * 3600)
+        // After the full breakdown cadence (6h on the default conservative
+        // budget), levels is due again too.
+        clock.instant = partialAt.addingTimeInterval(6 * 3600 + 2)
         let callsBeforeDue = api.metricsCallCount
         api.enqueueMetrics(.success(Self.metrics(
             cost: 4,
@@ -225,11 +239,10 @@ final class AppModelLifecycleTests: XCTestCase {
         api.enqueueActivity(.success(nil))
         model.timerTickForTesting()
         await waitUntil { self.api.metricsCallCount > callsBeforeDue }
-
-        let dueCall = api.metricsCalls.last
-        XCTAssertEqual(dueCall?.options.includeBreakdown, true)
+        XCTAssertTrue(api.sectionCalls.last?.contains(.levels) == true)
+        XCTAssertTrue(api.sectionCalls.last?.contains(.sparkline) == true)
         await waitUntil { model.snapshot.todayCost == 4 }
-        XCTAssertEqual(model.snapshot.modelsRefreshedAt, clock.instant)
+        XCTAssertEqual(model.snapshot.levelsRefreshedAt, clock.instant)
     }
 
     // MARK: - 6. Timer tick
@@ -243,7 +256,8 @@ final class AppModelLifecycleTests: XCTestCase {
         model.timerTickForTesting()
         await waitUntil { self.api.metricsCallCount > before }
 
-        XCTAssertEqual(api.metricsCalls.last?.options.includeBreakdown, true) // never fetched → due
+        XCTAssertTrue(api.sectionCalls.last?.contains(.totals) == true)
+        XCTAssertTrue(api.sectionCalls.last?.contains(.models) == true) // never fetched → due
         await waitUntil { model.status == .ok }
         XCTAssertEqual(model.snapshot.todayCost, 10)
     }
@@ -294,8 +308,8 @@ final class AppModelLifecycleTests: XCTestCase {
         await waitUntil { self.api.metricsCallCount > before }
         await waitUntil { model.status == .ok }
         XCTAssertEqual(model.snapshot.todayCost, 12)
-        // Wake uses forceBreakdown: false; first-ever still includes breakdown (nil last).
-        XCTAssertEqual(api.metricsCalls.last?.options.includeBreakdown, true)
+        // Wake uses forceBreakdown: false; first-ever breakdown is still due.
+        XCTAssertTrue(api.sectionCalls.last?.contains(.models) == true)
     }
 
     func testWakeWithoutCredentialsIsNoOp() async {
@@ -362,7 +376,8 @@ final class AppModelLifecycleTests: XCTestCase {
         model.handleMidnightForTesting()
         await waitUntil { self.api.metricsCallCount > before }
 
-        XCTAssertEqual(api.metricsCalls.last?.options.includeBreakdown, true)
+        XCTAssertTrue(api.sectionCalls.last?.contains(.totals) == true)
+        XCTAssertTrue(api.sectionCalls.last?.contains(.models) == true) // midnight forces breakdown
         await waitUntil { model.snapshot.todayCost == 99 }
     }
 
@@ -426,7 +441,8 @@ final class AppModelLifecycleTests: XCTestCase {
                 modelsRefreshedAt: modelsOK ? now : nil,
                 levelsRefreshedAt: levelsOK ? now : nil,
                 modelsQuerySucceeded: modelsOK,
-                levelsQuerySucceeded: levelsOK
+                levelsQuerySucceeded: levelsOK,
+                sparklineQuerySucceeded: true
             )
         }
         return DailyMetrics(
@@ -501,14 +517,22 @@ private final class ControllableAPIClient: LangfuseAPIClienting, @unchecked Send
 
     private var metricsQueue: [MetricsItem] = []
     private var activityQueue: [Result<Date?, Error>] = []
-    private var hangContinuations: [CheckedContinuation<DailyMetrics, Error>] = []
+    private var hangContinuations: [CheckedContinuation<SectionedFetchResult, Error>] = []
 
-    private(set) var metricsCalls: [(options: MetricsFetchOptions, now: Date)] = []
+    /// Recorded as requested section sets (new contract).
+    private(set) var sectionCalls: [Set<MetricsQuerySection>] = []
     private(set) var activityCallCount = 0
 
     var metricsCallCount: Int {
         lock.lock(); defer { lock.unlock() }
-        return metricsCalls.count
+        return sectionCalls.count
+    }
+
+    var metricsCalls: [(options: MetricsFetchOptions, now: Date)] {
+        lock.lock(); defer { lock.unlock() }
+        return sectionCalls.map {
+            (MetricsFetchOptions(includeBreakdown: $0.count > 1), Date())
+        }
     }
 
     var pendingHangCount: Int {
@@ -532,7 +556,7 @@ private final class ControllableAPIClient: LangfuseAPIClienting, @unchecked Send
     }
 
     func resumeOldestHang(with result: Result<DailyMetrics, Error>) {
-        let cont: CheckedContinuation<DailyMetrics, Error>?
+        let cont: CheckedContinuation<SectionedFetchResult, Error>?
         lock.lock()
         if hangContinuations.isEmpty {
             cont = nil
@@ -542,12 +566,116 @@ private final class ControllableAPIClient: LangfuseAPIClienting, @unchecked Send
         lock.unlock()
         guard let cont else { return }
         switch result {
-        case .success(let value): cont.resume(returning: value)
-        case .failure(let error): cont.resume(throwing: error)
+        case .success(let value):
+            cont.resume(returning: Self.sectionsResult(from: value, now: Date()))
+        case .failure(let error):
+            cont.resume(throwing: error)
         }
     }
 
     func testConnection(host: String, publicKey: String, secretKey: String) async throws {}
+
+    /// Adapt a queued whole-pack result to the per-section contract:
+    /// totals + every requested breakdown section share the queued value's
+    /// success/failure, mirroring the old single-request behavior. Timestamps
+    /// derive from the context (the model's injected clock), so scheduling and
+    /// freshness stay consistent with the test's pinned time.
+    private static func sectionsResult(
+        from metrics: DailyMetrics,
+        sections: Set<MetricsQuerySection> = Set(MetricsQuerySection.allCases),
+        now: Date
+    ) -> SectionedFetchResult {
+        var result = SectionedFetchResult(
+            totals: DailyMetrics(
+                totalCost: metrics.totalCost,
+                totalTokens: metrics.totalTokens,
+                observationCount: metrics.observationCount,
+                avgLatencyMs: metrics.avgLatencyMs,
+                p95LatencyMs: metrics.p95LatencyMs,
+                totalsRefreshedAt: now
+            ),
+            compatibilityDegraded: metrics.compatibilityDegraded
+        )
+        result.record(.success(.totals, attemptedAt: now))
+        // A section whose query flag is false mirrors a failed request: the
+        // outcome must be a failure so the scheduler applies backoff and the
+        // snapshot keeps the previous section's data/stamp.
+        if sections.contains(.models) {
+            if metrics.modelsQuerySucceeded == true {
+                result.topModels = metrics.topModels
+                result.record(.success(.models, attemptedAt: now))
+            } else {
+                result.record(.failure(.models, attemptedAt: now, error: .httpStatus(500, nil)))
+            }
+        }
+        if sections.contains(.levels) {
+            if metrics.levelsQuerySucceeded == true, let errorCount = metrics.errorCount {
+                result.health = HealthSample(
+                    errorCount: errorCount,
+                    totalObservations: metrics.observationCount ?? 0,
+                    windowStart: now,
+                    windowEnd: now,
+                    sampledAt: now
+                )
+                result.record(.success(.levels, attemptedAt: now))
+            } else {
+                result.record(.failure(.levels, attemptedAt: now, error: .httpStatus(500, nil)))
+            }
+        }
+        if sections.contains(.sparkline) {
+            if metrics.sparklineQuerySucceeded == true {
+                result.sparkline = metrics.sparkline
+                result.record(.success(.sparkline, attemptedAt: now))
+            } else {
+                result.record(.failure(.sparkline, attemptedAt: now, error: .httpStatus(500, nil)))
+            }
+        }
+        return result
+    }
+
+    func fetchMetricsSections(
+        host: String,
+        publicKey: String,
+        secretKey: String,
+        context: QueryContext,
+        sections: Set<MetricsQuerySection>,
+        now: Date,
+        capabilities: CapabilityCache?
+    ) async throws -> SectionedFetchResult {
+        let item: MetricsItem? = lock.withLock {
+            sectionCalls.append(sections)
+            if metricsQueue.isEmpty {
+                return nil
+            } else {
+                return metricsQueue.removeFirst()
+            }
+        }
+
+        let stamp = now
+        guard let item else {
+            return Self.sectionsResult(
+                from: DailyMetrics(totalCost: 0, totalsRefreshedAt: stamp),
+                sections: sections,
+                now: stamp
+            )
+        }
+
+        switch item {
+        case .value(let result):
+            switch result {
+            case .success(let metrics):
+                return Self.sectionsResult(from: metrics, sections: sections, now: stamp)
+            case .failure(let error):
+                throw error
+            }
+        case .hang:
+            return try await withCheckedThrowingContinuation { cont in
+                lock.withLock {
+                    hangContinuations.append(cont)
+                }
+            }
+        }
+    }
 
     func fetchDailyMetrics(
         host: String,
@@ -557,7 +685,6 @@ private final class ControllableAPIClient: LangfuseAPIClienting, @unchecked Send
         options: MetricsFetchOptions
     ) async throws -> DailyMetrics {
         let item: MetricsItem? = lock.withLock {
-            metricsCalls.append((options, now))
             if metricsQueue.isEmpty {
                 return nil
             } else {
@@ -578,11 +705,7 @@ private final class ControllableAPIClient: LangfuseAPIClienting, @unchecked Send
         case .value(let result):
             return try result.get()
         case .hang:
-            return try await withCheckedThrowingContinuation { cont in
-                lock.withLock {
-                    hangContinuations.append(cont)
-                }
-            }
+            throw AppError.cancelled
         }
     }
 
@@ -601,6 +724,25 @@ private final class ControllableAPIClient: LangfuseAPIClienting, @unchecked Send
         }
         guard let item else { return nil }
         return try item.get()
+    }
+
+    func fetchActivityCore(
+        host: String,
+        publicKey: String,
+        secretKey: String,
+        capabilities: CapabilityCache?,
+        context: QueryContext?
+    ) async throws -> ActivityFetchResult {
+        let item: Result<Date?, Error>? = lock.withLock {
+            activityCallCount += 1
+            if activityQueue.isEmpty {
+                return nil
+            } else {
+                return activityQueue.removeFirst()
+            }
+        }
+        guard let item else { return .fetched(nil) }
+        return .fetched(try item.get())
     }
 }
 

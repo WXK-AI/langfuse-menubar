@@ -6,11 +6,15 @@ struct UsageSnapshot: Equatable, Sendable {
     /// Alias for primary (totals) last refresh — used by UI "Last refresh".
     var refreshedAt: Date
     var hostString: String
+    /// Identity of the connection/day/credential revision these values belong to.
+    /// A merge with an incompatible context replaces (never mixes) the data.
+    var context: QueryContext?
 
     init(
         metrics: DailyMetrics = .empty,
         refreshedAt: Date = Date(),
-        hostString: String = ""
+        hostString: String = "",
+        context: QueryContext? = nil
     ) {
         var m = metrics
         m.totalsRefreshedAt = refreshedAt
@@ -18,6 +22,7 @@ struct UsageSnapshot: Equatable, Sendable {
         self.metrics = m
         self.refreshedAt = refreshedAt
         self.hostString = hostString
+        self.context = context
     }
 
     /// Convenience: today's total cost from the metrics pack.
@@ -65,6 +70,13 @@ struct UsageSnapshot: Equatable, Sendable {
         set { metrics.compatibilityDegraded = newValue }
     }
 
+    /// True when no core-only activity path exists on this server; the activity
+    /// row shows "unavailable" instead of silently using the legacy endpoint.
+    var activityUnavailable: Bool {
+        get { metrics.activityUnavailable }
+        set { metrics.activityUnavailable = newValue }
+    }
+
     static let empty = UsageSnapshot(
         metrics: .empty,
         refreshedAt: .distantPast,
@@ -86,5 +98,46 @@ struct UsageSnapshot: Equatable, Sendable {
         )
         refreshedAt = date
         self.hostString = hostString
+    }
+
+    /// Apply a typed per-section fetch result under context rules:
+    /// an incompatible context (different connection, credentials, timezone, or
+    /// reporting day) replaces the whole snapshot instead of merging, so values
+    /// from another project/day can never appear as current.
+    mutating func applyFetchResult(
+        _ result: SectionedFetchResult,
+        hostString: String,
+        context: QueryContext,
+        at date: Date = Date()
+    ) {
+        if let existing = self.context, !existing.isCompatible(with: context) {
+            self = .empty
+        }
+        self.context = context
+        self.hostString = hostString
+
+        if let totals = result.totals {
+            metrics.totalCost = totals.totalCost
+            metrics.totalTokens = totals.totalTokens
+            metrics.observationCount = totals.observationCount
+            metrics.avgLatencyMs = totals.avgLatencyMs
+            metrics.p95LatencyMs = totals.p95LatencyMs
+            metrics.totalsRefreshedAt = date
+            metrics.compatibilityDegraded = result.compatibilityDegraded
+            refreshedAt = date
+        }
+        if let models = result.topModels {
+            metrics.topModels = models
+            metrics.modelsRefreshedAt = date
+        }
+        if let health = result.health {
+            metrics.health = health
+            metrics.errorCount = health.errorCount
+            metrics.levelsRefreshedAt = date
+        }
+        if let sparkline = result.sparkline {
+            metrics.sparkline = sparkline
+            metrics.sparklineRefreshedAt = date
+        }
     }
 }

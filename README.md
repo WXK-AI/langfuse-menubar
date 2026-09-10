@@ -129,16 +129,39 @@ missing.
 ### Refresh behavior
 
 - Totals refresh immediately at launch and on the selected 1, 5, 15, or
-  30-minute interval.
-- Model, level, and seven-day breakdowns refresh at most every four hours,
-  after a manual refresh, and around local midnight.
+  30-minute interval, and each metric section (totals, top models, error
+  levels, seven-day history) is scheduled independently on its own cadence.
+- A section that fails is retried on a bounded backoff; healthy sections keep
+  their own schedule and are never refetched early because a sibling failed.
+- Manual refresh refetches totals and any section not under an active
+  rate-limit pause or backoff.
 - Overlapping refreshes are prevented, obsolete work is cancelled, and
   independently successful metric sections are retained.
-- Metrics and observations have separate rate-limit pause buckets.
+- Metrics and observations have separate rate-limit pause buckets; a section's
+  `Retry-After` pause is honored before any further request to that section.
+- The request budget (Settings → Display) estimates this Mac's steady-state
+  Metrics requests/day so it can stay within a shared organization allowance.
+- Snapshots are scoped to the connection, credentials, time zone, and local
+  reporting day. Changing any of them resets the display rather than letting
+  one project/day's values appear under another.
 
-The default 30-minute interval uses approximately 66 Metrics API v2 requests
-per day, plus approximately 48 lightweight latest-activity requests against
-the general Observations API bucket.
+### Error rate and health
+
+- The error rate is computed from a paired health sample: errors and total
+  observations come from the same count-by-level query, so a totals-only
+  refresh can never move the displayed rate or clear a confirmed breach.
+
+### Privacy
+
+- Latest activity uses `GET {host}/api/public/v2/observations?fields=core&limit=1...`.
+- The app requests observation core fields only. It never requests inputs,
+  outputs, prompts, completions, or metadata field packs. On servers without
+  the core-only endpoint, activity is shown as unavailable — the app does not
+  fall back to the content-bearing legacy observations endpoint.
+
+The default 30-minute totals interval uses approximately 66 Metrics API v2
+requests per day (48 totals + 18 breakdown), plus roughly hourly
+latest-activity requests against the general Observations API bucket.
 
 ## Privacy and security
 

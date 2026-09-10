@@ -28,6 +28,10 @@ enum ThresholdAlert: String, Sendable, CaseIterable, Comparable {
 protocol ThresholdNotifying: Sendable {
     /// Request alert+sound authorization once; returns whether posting is allowed.
     func requestAuthorizationIfNeeded() async -> Bool
+    /// Re-read the live authorization, bypassing any cached answer (e.g. when the
+    /// app re-activates or the user re-enables notifications), so a change made
+    /// in System Settings is observed without a restart.
+    func reconcileAuthorization() async -> Bool
     /// Post (or replace) a local notification for `alert`.
     func postAlert(_ alert: ThresholdAlert, title: String, body: String) async
     /// Remove delivered + pending notifications for recovered alerts.
@@ -54,6 +58,12 @@ final class UserNotificationsThresholdNotifier: ThresholdNotifying, @unchecked S
             return cached
         }
 
+        let granted = await Self.resolveAuthorization()
+        withLock { cachedGranted = granted }
+        return granted
+    }
+
+    func reconcileAuthorization() async -> Bool {
         let granted = await Self.resolveAuthorization()
         withLock { cachedGranted = granted }
         return granted
@@ -126,6 +136,7 @@ final class UserNotificationsThresholdNotifier: ThresholdNotifying, @unchecked S
 /// Compile-time stub when UserNotifications / macOS are unavailable.
 struct NoOpThresholdNotifier: ThresholdNotifying {
     func requestAuthorizationIfNeeded() async -> Bool { false }
+    func reconcileAuthorization() async -> Bool { false }
     func postAlert(_ alert: ThresholdAlert, title: String, body: String) async {}
     func clearAlerts(_ alerts: [ThresholdAlert]) async {}
 }

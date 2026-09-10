@@ -82,6 +82,14 @@ enum AppError: Error, Equatable, LocalizedError, Sendable {
         }
     }
 
+    /// Authoritative resume time carried by a rate-limit error, if any.
+    var rateLimitedResume: Date? {
+        if case .rateLimited(let retryAfter) = self {
+            return retryAfter
+        }
+        return nil
+    }
+
     /// Map URLSession / HTTP outcomes to stable app errors (no secrets in messages).
     static func mapHTTP(statusCode: Int, bodySnippet: String? = nil, retryAfter: Date? = nil) -> AppError {
         switch statusCode {

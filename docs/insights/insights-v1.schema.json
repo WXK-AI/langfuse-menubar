@@ -1,0 +1,680 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/usage-insights/v1.schema.json",
+  "title": "Usage Insights presentation contract v1",
+  "description": "Project-owned presentation schema, not a vendor API. All example payloads are fictional.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "mode",
+    "generatedAt",
+    "query",
+    "sources",
+    "cards",
+    "heatmap",
+    "trend",
+    "breakdowns",
+    "quotaAccounts",
+    "insights"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "mode": {
+      "enum": [
+        "live",
+        "demo"
+      ]
+    },
+    "generatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "startDay": {
+          "type": "string",
+          "format": "date"
+        },
+        "endDay": {
+          "type": "string",
+          "format": "date"
+        },
+        "timeZone": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sourceIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "metric": {
+          "enum": [
+            "tokens",
+            "requests",
+            "turns",
+            "sessions"
+          ]
+        }
+      },
+      "required": [
+        "startDay",
+        "endDay",
+        "timeZone",
+        "sourceIds",
+        "metric"
+      ]
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/source"
+      }
+    },
+    "cards": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/card"
+      }
+    },
+    "heatmap": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "metric": {
+          "type": "string",
+          "minLength": 1
+        },
+        "unit": {
+          "enum": [
+            "tokens",
+            "requests",
+            "turns",
+            "sessions",
+            "days",
+            "percent",
+            "USD",
+            "CNY",
+            "EUR"
+          ]
+        },
+        "timeZone": {
+          "type": "string",
+          "minLength": 1
+        },
+        "days": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/day"
+          }
+        }
+      },
+      "required": [
+        "metric",
+        "unit",
+        "timeZone",
+        "days"
+      ]
+    },
+    "trend": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "metric": {
+          "type": "string",
+          "minLength": 1
+        },
+        "unit": {
+          "enum": [
+            "tokens",
+            "requests",
+            "turns",
+            "sessions",
+            "days",
+            "percent",
+            "USD",
+            "CNY",
+            "EUR"
+          ]
+        },
+        "days": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/day"
+          }
+        }
+      },
+      "required": [
+        "metric",
+        "unit",
+        "days"
+      ]
+    },
+    "breakdowns": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/breakdown"
+      }
+    },
+    "quotaAccounts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/quotaAccount"
+      }
+    },
+    "insights": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/insight"
+      }
+    }
+  },
+  "$defs": {
+    "measure": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "value": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "unit": {
+          "enum": [
+            "tokens",
+            "requests",
+            "turns",
+            "sessions",
+            "days",
+            "percent",
+            "USD",
+            "CNY",
+            "EUR"
+          ]
+        },
+        "basis": {
+          "enum": [
+            "reported",
+            "observed",
+            "estimated",
+            "observedApiCost",
+            "providerBilled",
+            "apiEquivalentEstimate",
+            "unavailable"
+          ]
+        },
+        "coverage": {
+          "enum": [
+            "complete",
+            "partial",
+            "unavailable"
+          ]
+        }
+      },
+      "required": [
+        "value",
+        "unit",
+        "basis",
+        "coverage"
+      ]
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "harnessId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "providerId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "accountId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "enum": [
+            "connected",
+            "collecting",
+            "stale",
+            "offline",
+            "authRequired",
+            "unsupported",
+            "disconnected"
+          ]
+        },
+        "capabilities": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "tokenHistory",
+              "requestHistory",
+              "turnHistory",
+              "sessionHistory",
+              "modelBreakdown",
+              "projectBreakdown",
+              "quotaWindows",
+              "apiCost"
+            ]
+          }
+        },
+        "collectionStartDay": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lastSuccessAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "overlapPolicy": {
+          "enum": [
+            "primary",
+            "supplemental",
+            "unresolved"
+          ]
+        },
+        "coverageNote": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "displayName",
+        "harnessId",
+        "providerId",
+        "accountId",
+        "state",
+        "capabilities",
+        "collectionStartDay",
+        "lastSuccessAt",
+        "overlapPolicy",
+        "coverageNote"
+      ]
+    },
+    "card": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "measure": {
+          "$ref": "#/$defs/measure"
+        },
+        "sourceIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "measure",
+        "sourceIds",
+        "detail"
+      ]
+    },
+    "day": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "day": {
+          "type": "string",
+          "format": "date"
+        },
+        "value": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "coverage": {
+          "enum": [
+            "complete",
+            "partial",
+            "unavailable"
+          ]
+        },
+        "sourceIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "day",
+        "value",
+        "coverage",
+        "sourceIds"
+      ]
+    },
+    "breakdown": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "metric": {
+          "type": "string",
+          "minLength": 1
+        },
+        "unit": {
+          "enum": [
+            "tokens",
+            "requests",
+            "turns",
+            "sessions",
+            "days",
+            "percent",
+            "USD",
+            "CNY",
+            "EUR"
+          ]
+        },
+        "coverage": {
+          "enum": [
+            "complete",
+            "partial",
+            "unavailable"
+          ]
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "value": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "sourceIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "uniqueItems": true
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "value",
+              "sourceIds"
+            ]
+          }
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "metric",
+        "unit",
+        "coverage",
+        "rows"
+      ]
+    },
+    "quotaAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "accountId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "providerId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "planName": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bucketScopeId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sourceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "state": {
+          "enum": [
+            "available",
+            "stale",
+            "unavailable",
+            "rateLimited",
+            "authRequired",
+            "disconnected"
+          ]
+        },
+        "origin": {
+          "enum": [
+            "push",
+            "poll",
+            "session",
+            "manual"
+          ]
+        },
+        "observedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "staleAfter": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "windows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/quotaWindow"
+          }
+        }
+      },
+      "required": [
+        "accountId",
+        "providerId",
+        "displayName",
+        "planName",
+        "bucketScopeId",
+        "sourceId",
+        "state",
+        "origin",
+        "observedAt",
+        "staleAfter",
+        "windows"
+      ]
+    },
+    "quotaWindow": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "durationMinutes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "usedPercent": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "resetAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "durationMinutes",
+        "usedPercent",
+        "resetAt"
+      ]
+    },
+    "insight": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1
+        },
+        "basis": {
+          "enum": [
+            "observed",
+            "estimated"
+          ]
+        },
+        "sourceIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "detail",
+        "basis",
+        "sourceIds"
+      ]
+    }
+  }
+}
+

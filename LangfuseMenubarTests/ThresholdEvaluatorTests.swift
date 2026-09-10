@@ -81,8 +81,16 @@ final class ThresholdEvaluatorTests: XCTestCase {
     }
 
     func testErrorRateBreachedUsesFraction() {
-        // 3 errors / 100 obs = 0.03
-        let metrics = DailyMetrics(observationCount: 100, errorCount: 3)
+        // 3 errors / 100 obs = 0.03 — evaluated against the paired health sample.
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        var metrics = DailyMetrics(observationCount: 100, errorCount: 3)
+        metrics.health = HealthSample(
+            errorCount: 3,
+            totalObservations: 100,
+            windowStart: now,
+            windowEnd: now,
+            sampledAt: now
+        )
         XCTAssertTrue(
             ThresholdEvaluator.evaluate(
                 metrics: metrics,

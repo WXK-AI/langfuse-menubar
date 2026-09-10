@@ -23,6 +23,14 @@ struct DailyMetrics: Equatable, Sendable {
     var lastActivityAt: Date?
     /// When last-activity was last successfully refreshed (even if value unchanged / empty).
     var lastActivityRefreshedAt: Date?
+    /// True when the server has no core-only activity endpoint and no compatible
+    /// path exists. Activity stays hidden in that state — the app never falls
+    /// back to the content-bearing legacy observations endpoint (privacy rule).
+    var activityUnavailable: Bool
+    /// Errors + total observations sampled by the same count-by-level query.
+    /// Replaced only as a pair, so totals refreshes can never re-derive the
+    /// error rate against a newer denominator.
+    var health: HealthSample?
     /// True when totals came from the cost-only HTTP 400 fallback (limited server support).
     var compatibilityDegraded: Bool
 
@@ -66,6 +74,8 @@ struct DailyMetrics: Equatable, Sendable {
         breakdownRefreshedAt: Date? = nil,
         lastActivityAt: Date? = nil,
         lastActivityRefreshedAt: Date? = nil,
+        activityUnavailable: Bool = false,
+        health: HealthSample? = nil,
         compatibilityDegraded: Bool = false,
         modelsQuerySucceeded: Bool? = nil,
         levelsQuerySucceeded: Bool? = nil,
@@ -92,6 +102,8 @@ struct DailyMetrics: Equatable, Sendable {
         }
         self.lastActivityAt = lastActivityAt
         self.lastActivityRefreshedAt = lastActivityRefreshedAt
+        self.activityUnavailable = activityUnavailable
+        self.health = health
         self.compatibilityDegraded = compatibilityDegraded
         self.modelsQuerySucceeded = modelsQuerySucceeded
         self.levelsQuerySucceeded = levelsQuerySucceeded
@@ -107,12 +119,12 @@ struct DailyMetrics: Equatable, Sendable {
         sparklineQuerySucceeded = nil
     }
 
-    /// Error fraction in `0...1` when both error and observation counts are known and observations > 0.
-    /// `nil` when errorCount is unavailable (level query missing), observationCount is nil/0, or division would be undefined.
+    /// Error fraction in `0...1` from the paired health sample (errors and
+    /// observations fetched by the same query at the same time). Totals-only
+    /// refreshes therefore cannot move the rate, and a rate above 100% across
+    /// midnight is impossible by construction.
     var errorRate: Double? {
-        guard let errorCount else { return nil }
-        guard let observationCount, observationCount > 0 else { return nil }
-        return errorCount / observationCount
+        health?.errorRate
     }
 }
 
@@ -135,23 +147,4 @@ struct DailyCostPoint: Equatable, Sendable, Identifiable {
     let cost: Double?
 
     var id: Date { day }
-}
-
-/// Top models + error count from secondary Metrics queries.
-struct BreakdownMetrics: Equatable, Sendable {
-    var topModels: [ModelCost]
-    var errorCount: Double?
-    var refreshedAt: Date
-
-    init(
-        topModels: [ModelCost] = [],
-        errorCount: Double? = nil,
-        refreshedAt: Date = Date()
-    ) {
-        self.topModels = topModels
-        self.errorCount = errorCount
-        self.refreshedAt = refreshedAt
-    }
-
-    static let empty = BreakdownMetrics(refreshedAt: .distantPast)
 }

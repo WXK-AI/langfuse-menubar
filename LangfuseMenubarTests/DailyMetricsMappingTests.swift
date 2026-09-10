@@ -211,25 +211,63 @@ final class DailyMetricsMappingTests: XCTestCase {
     }
 
     func testErrorRateComputation() {
-        // Normal: 3 / 100 = 0.03
-        let normal = DailyMetrics(observationCount: 100, errorCount: 3)
-        XCTAssertEqual(normal.errorRate!, 0.03, accuracy: 0.000_000_1)
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        func metrics(
+            observationCount: Double?,
+            errorCount: Double?
+        ) -> DailyMetrics {
+            var m = DailyMetrics(observationCount: observationCount, errorCount: errorCount)
+            if let errorCount, let observationCount {
+                m.health = HealthSample(
+                    errorCount: errorCount,
+                    totalObservations: observationCount,
+                    windowStart: now,
+                    windowEnd: now,
+                    sampledAt: now
+                )
+            }
+            return m
+        }
+
+        // Normal: 3 / 100 = 0.03 — the pair comes from one sample.
+        XCTAssertEqual(metrics(observationCount: 100, errorCount: 3).errorRate!, 0.03, accuracy: 0.000_000_1)
 
         // Zero errors still yields 0 rate when observations present.
-        let zeroErrors = DailyMetrics(observationCount: 50, errorCount: 0)
-        XCTAssertEqual(zeroErrors.errorRate!, 0, accuracy: 0.000_000_1)
+        XCTAssertEqual(metrics(observationCount: 50, errorCount: 0).errorRate!, 0, accuracy: 0.000_000_1)
 
-        // nil errorCount (level query unavailable) → nil rate
-        XCTAssertNil(DailyMetrics(observationCount: 10, errorCount: nil).errorRate)
+        // No health sample (level query unavailable) → nil rate, even with totals.
+        XCTAssertNil(metrics(observationCount: 10, errorCount: nil).errorRate)
+        XCTAssertNil(DailyMetrics(observationCount: 10, errorCount: 2).errorRate)
 
-        // nil observationCount → nil
-        XCTAssertNil(DailyMetrics(observationCount: nil, errorCount: 2).errorRate)
+        // Zero observations → nil (avoid div by zero).
+        var zeroObs = DailyMetrics(observationCount: 0, errorCount: 1)
+        zeroObs.health = HealthSample(
+            errorCount: 1,
+            totalObservations: 0,
+            windowStart: now,
+            windowEnd: now,
+            sampledAt: now
+        )
+        XCTAssertNil(zeroObs.errorRate)
 
-        // zero observations → nil (avoid div by zero)
-        XCTAssertNil(DailyMetrics(observationCount: 0, errorCount: 1).errorRate)
-
-        // both nil → nil
-        XCTAssertNil(DailyMetrics(observationCount: nil, errorCount: nil).errorRate)
+        // Totals-only update can never move a previously sampled rate (the
+        // 10/100 → totals-only 1,000 regression: the rate must not become 1%).
+        var stale = DailyMetrics(observationCount: 100, errorCount: 10)
+        stale.health = HealthSample(
+            errorCount: 10,
+            totalObservations: 100,
+            windowStart: now,
+            windowEnd: now,
+            sampledAt: now
+        )
+        let afterTotalsOnly = DailyMetricsAssembler.merge(
+            previous: stale,
+            fetched: DailyMetrics(observationCount: 1_000, totalsRefreshedAt: now),
+            includeBreakdown: false,
+            at: now
+        )
+        XCTAssertEqual(afterTotalsOnly.observationCount, 1_000)
+        XCTAssertEqual(afterTotalsOnly.errorRate!, 0.1, accuracy: 0.000_000_1)
     }
 
     func testAssembleTotalsOnlyLeavesBreakdownNil() throws {
