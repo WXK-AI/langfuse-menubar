@@ -11,6 +11,7 @@ import AppKit
 struct PopoverView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
 
     /// Day currently hovered in the seven-day chart (drives the chart readout).
     @State private var hoveredDay: Date?
@@ -648,6 +649,15 @@ struct PopoverView: View {
                     action: { model.refresh() }
                 )
                 FooterButton(
+                    title: "Open Insights",
+                    systemImage: "chart.xyaxis.line",
+                    help: "Open Usage Insights (⌥⌘I)",
+                    accessibilityText: "Open Usage Insights",
+                    shortcut: nil,
+                    isDisabled: false,
+                    action: { showInsights() }
+                )
+                FooterButton(
                     title: "Open Langfuse",
                     systemImage: "safari",
                     help: "Open Langfuse in your browser",
@@ -708,6 +718,13 @@ struct PopoverView: View {
     private func showSettings() {
         model.prepareSettingsForm()
         openSettings()
+        DispatchQueue.main.async {
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    private func showInsights() {
+        openWindow(id: InsightsWindow.sceneID)
         DispatchQueue.main.async {
             NSApp.activate(ignoringOtherApps: true)
         }

@@ -1,0 +1,3015 @@
+{
+  "schemaVersion": 1,
+  "mode": "demo",
+  "generatedAt": "2026-09-09T15:00:00Z",
+  "query": {
+    "startDay": "2026-03-12",
+    "endDay": "2026-09-09",
+    "timeZone": "Asia/Kuala_Lumpur",
+    "sourceIds": [
+      "demo-codex"
+    ],
+    "metric": "tokens"
+  },
+  "sources": [
+    {
+      "id": "demo-codex",
+      "displayName": "Codex · Demo account",
+      "harnessId": "openai.codex",
+      "providerId": "openai",
+      "accountId": "demo-openai-account",
+      "state": "stale",
+      "capabilities": [
+        "tokenHistory",
+        "quotaWindows"
+      ],
+      "collectionStartDay": "2026-03-12",
+      "lastSuccessAt": "2026-09-09T14:59:30Z",
+      "overlapPolicy": "primary",
+      "coverageNote": "Demo: incomplete imported history and a failed recent update. Unknown days are not zero."
+    },
+    {
+      "id": "demo-claude",
+      "displayName": "Claude Code · Demo account",
+      "harnessId": "anthropic.claude-code",
+      "providerId": "anthropic",
+      "accountId": "demo-anthropic-account",
+      "state": "collecting",
+      "capabilities": [
+        "quotaWindows"
+      ],
+      "collectionStartDay": null,
+      "lastSuccessAt": "2026-09-09T14:57:00Z",
+      "overlapPolicy": "supplemental",
+      "coverageNote": "Demo quota only; no token history in this fixture."
+    }
+  ],
+  "cards": [
+    {
+      "id": "todayTokens",
+      "title": "Today’s tokens",
+      "measure": {
+        "value": 365339,
+        "unit": "tokens",
+        "basis": "reported",
+        "coverage": "partial"
+      },
+      "sourceIds": [
+        "demo-codex"
+      ],
+      "detail": "Fictional sample through the reported update."
+    },
+    {
+      "id": "periodTokens",
+      "title": "Tokens in selected period",
+      "measure": {
+        "value": 32525151,
+        "unit": "tokens",
+        "basis": "reported",
+        "coverage": "partial"
+      },
+      "sourceIds": [
+        "demo-codex"
+      ],
+      "detail": "Activity volume across the selected source."
+    },
+    {
+      "id": "activeDays",
+      "title": "Observed active days",
+      "measure": {
+        "value": 124,
+        "unit": "days",
+        "basis": "observed",
+        "coverage": "partial"
+      },
+      "sourceIds": [
+        "demo-codex"
+      ],
+      "detail": "Days with recorded usage; not a productivity score."
+    },
+    {
+      "id": "apiEquivalent",
+      "title": "API-equivalent estimate",
+      "measure": {
+        "value": null,
+        "unit": "USD",
+        "basis": "unavailable",
+        "coverage": "unavailable"
+      },
+      "sourceIds": [
+        "demo-codex"
+      ],
+      "detail": "Fictional pricing for visual QA. Not a subscription charge or a real model rate."
+    }
+  ],
+  "heatmap": {
+    "metric": "tokens",
+    "unit": "tokens",
+    "timeZone": "Asia/Kuala_Lumpur",
+    "days": [
+      {
+        "day": "2026-03-12",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-13",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-14",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-15",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-16",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-17",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-18",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-19",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-20",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-21",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-22",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-23",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-24",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-25",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-26",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-27",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-28",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-29",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-30",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-31",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-01",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-02",
+        "value": 238299,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-03",
+        "value": 246218,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-04",
+        "value": 254137,
+        "coverage": "partial",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-05",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-06",
+        "value": 269975,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-07",
+        "value": 277894,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-08",
+        "value": 285813,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-09",
+        "value": 293732,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-10",
+        "value": 301651,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-11",
+        "value": 309570,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-12",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-13",
+        "value": 325408,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-14",
+        "value": 333327,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-15",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-16",
+        "value": 349165,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-17",
+        "value": 357084,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-18",
+        "value": 365003,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-19",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-20",
+        "value": 380841,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-21",
+        "value": 388760,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-22",
+        "value": 396679,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-23",
+        "value": 404598,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-24",
+        "value": 412517,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-25",
+        "value": 420436,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-26",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-27",
+        "value": 436274,
+        "coverage": "partial",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-28",
+        "value": 444193,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-29",
+        "value": 72112,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-30",
+        "value": 80031,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-01",
+        "value": 87950,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-02",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-03",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-04",
+        "value": 111707,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-05",
+        "value": 119626,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-06",
+        "value": 127545,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-07",
+        "value": 135464,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-08",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-09",
+        "value": 151302,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-10",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-11",
+        "value": 167140,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-12",
+        "value": 175059,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-13",
+        "value": 182978,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-14",
+        "value": 190897,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-15",
+        "value": 198816,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-16",
+        "value": 206735,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-17",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-18",
+        "value": 222573,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-19",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-20",
+        "value": 238411,
+        "coverage": "partial",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-21",
+        "value": 246330,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-22",
+        "value": 254249,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-23",
+        "value": 262168,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-24",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-25",
+        "value": 278006,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-26",
+        "value": 285925,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-27",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-28",
+        "value": 301763,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-29",
+        "value": 309682,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-30",
+        "value": 317601,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-31",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-01",
+        "value": 333439,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-02",
+        "value": 341358,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-03",
+        "value": 349277,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-04",
+        "value": 357196,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-05",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-06",
+        "value": 373034,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-07",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-08",
+        "value": 388872,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-09",
+        "value": 396791,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-10",
+        "value": 404710,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-11",
+        "value": 412629,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-12",
+        "value": 420548,
+        "coverage": "partial",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-13",
+        "value": 428467,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-14",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-15",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-16",
+        "value": 72224,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-17",
+        "value": 80143,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-18",
+        "value": 88062,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-19",
+        "value": 95981,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-20",
+        "value": 103900,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-21",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-22",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-23",
+        "value": 127657,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-24",
+        "value": 135576,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-25",
+        "value": 143495,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-26",
+        "value": 151414,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-27",
+        "value": 159333,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-28",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-29",
+        "value": 175171,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-30",
+        "value": 183090,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-01",
+        "value": 191009,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-02",
+        "value": 198928,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-03",
+        "value": 206847,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-04",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-05",
+        "value": 0,
+        "coverage": "partial",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-06",
+        "value": 230604,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-07",
+        "value": 238523,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-08",
+        "value": 246442,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-09",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-10",
+        "value": 262280,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-11",
+        "value": 270199,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-12",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-13",
+        "value": 286037,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-14",
+        "value": 293956,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-15",
+        "value": 301875,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-16",
+        "value": 309794,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-17",
+        "value": 317713,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-18",
+        "value": 325632,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-19",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-20",
+        "value": 341470,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-21",
+        "value": 349389,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-22",
+        "value": 357308,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-23",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-24",
+        "value": 373146,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-25",
+        "value": 381065,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-26",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-27",
+        "value": 396903,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-28",
+        "value": 404822,
+        "coverage": "partial",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-29",
+        "value": 412741,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-30",
+        "value": 420660,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-31",
+        "value": 428579,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-01",
+        "value": 436498,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-02",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-03",
+        "value": 72336,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-04",
+        "value": 80255,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-05",
+        "value": 88174,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-06",
+        "value": 96093,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-07",
+        "value": 104012,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-08",
+        "value": 111931,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-09",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-10",
+        "value": 127769,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-11",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-12",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-13",
+        "value": 151526,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-14",
+        "value": 159445,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-15",
+        "value": 167364,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-16",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-17",
+        "value": 183202,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-18",
+        "value": 191121,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-19",
+        "value": 199040,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-20",
+        "value": 206959,
+        "coverage": "partial",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-21",
+        "value": 214878,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-22",
+        "value": 222797,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-23",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-24",
+        "value": 238635,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-25",
+        "value": 246554,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-26",
+        "value": 254473,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-27",
+        "value": 262392,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-28",
+        "value": 270311,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-29",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-30",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-31",
+        "value": 294068,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-09-01",
+        "value": 301987,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-09-02",
+        "value": 309906,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-09-03",
+        "value": 317825,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-09-04",
+        "value": 325744,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-09-05",
+        "value": 333663,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-09-06",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-09-07",
+        "value": 349501,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-09-08",
+        "value": 357420,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-09-09",
+        "value": 365339,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      }
+    ]
+  },
+  "trend": {
+    "metric": "tokens",
+    "unit": "tokens",
+    "days": [
+      {
+        "day": "2026-03-12",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-13",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-14",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-15",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-16",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-17",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-18",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-19",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-20",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-21",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-22",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-23",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-24",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-25",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-26",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-27",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-28",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-29",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-30",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-03-31",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-01",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-02",
+        "value": 238299,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-03",
+        "value": 246218,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-04",
+        "value": 254137,
+        "coverage": "partial",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-05",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-06",
+        "value": 269975,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-07",
+        "value": 277894,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-08",
+        "value": 285813,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-09",
+        "value": 293732,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-10",
+        "value": 301651,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-11",
+        "value": 309570,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-12",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-13",
+        "value": 325408,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-14",
+        "value": 333327,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-15",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-04-16",
+        "value": 349165,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-17",
+        "value": 357084,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-18",
+        "value": 365003,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-19",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-20",
+        "value": 380841,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-21",
+        "value": 388760,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-22",
+        "value": 396679,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-23",
+        "value": 404598,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-24",
+        "value": 412517,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-25",
+        "value": 420436,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-26",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-27",
+        "value": 436274,
+        "coverage": "partial",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-28",
+        "value": 444193,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-29",
+        "value": 72112,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-04-30",
+        "value": 80031,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-01",
+        "value": 87950,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-02",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-03",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-04",
+        "value": 111707,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-05",
+        "value": 119626,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-06",
+        "value": 127545,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-07",
+        "value": 135464,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-08",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-09",
+        "value": 151302,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-10",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-11",
+        "value": 167140,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-12",
+        "value": 175059,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-13",
+        "value": 182978,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-14",
+        "value": 190897,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-15",
+        "value": 198816,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-16",
+        "value": 206735,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-17",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-18",
+        "value": 222573,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-19",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-05-20",
+        "value": 238411,
+        "coverage": "partial",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-21",
+        "value": 246330,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-22",
+        "value": 254249,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-23",
+        "value": 262168,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-24",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-25",
+        "value": 278006,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-26",
+        "value": 285925,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-27",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-28",
+        "value": 301763,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-29",
+        "value": 309682,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-30",
+        "value": 317601,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-05-31",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-01",
+        "value": 333439,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-02",
+        "value": 341358,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-03",
+        "value": 349277,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-04",
+        "value": 357196,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-05",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-06",
+        "value": 373034,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-07",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-08",
+        "value": 388872,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-09",
+        "value": 396791,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-10",
+        "value": 404710,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-11",
+        "value": 412629,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-12",
+        "value": 420548,
+        "coverage": "partial",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-13",
+        "value": 428467,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-14",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-15",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-16",
+        "value": 72224,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-17",
+        "value": 80143,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-18",
+        "value": 88062,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-19",
+        "value": 95981,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-20",
+        "value": 103900,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-21",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-22",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-06-23",
+        "value": 127657,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-24",
+        "value": 135576,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-25",
+        "value": 143495,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-26",
+        "value": 151414,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-27",
+        "value": 159333,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-28",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-29",
+        "value": 175171,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-06-30",
+        "value": 183090,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-01",
+        "value": 191009,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-02",
+        "value": 198928,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-03",
+        "value": 206847,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-04",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-05",
+        "value": 0,
+        "coverage": "partial",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-06",
+        "value": 230604,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-07",
+        "value": 238523,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-08",
+        "value": 246442,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-09",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-10",
+        "value": 262280,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-11",
+        "value": 270199,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-12",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-13",
+        "value": 286037,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-14",
+        "value": 293956,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-15",
+        "value": 301875,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-16",
+        "value": 309794,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-17",
+        "value": 317713,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-18",
+        "value": 325632,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-19",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-20",
+        "value": 341470,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-21",
+        "value": 349389,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-22",
+        "value": 357308,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-23",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-24",
+        "value": 373146,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-25",
+        "value": 381065,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-26",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-07-27",
+        "value": 396903,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-28",
+        "value": 404822,
+        "coverage": "partial",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-29",
+        "value": 412741,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-30",
+        "value": 420660,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-07-31",
+        "value": 428579,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-01",
+        "value": 436498,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-02",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-03",
+        "value": 72336,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-04",
+        "value": 80255,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-05",
+        "value": 88174,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-06",
+        "value": 96093,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-07",
+        "value": 104012,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-08",
+        "value": 111931,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-09",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-10",
+        "value": 127769,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-11",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-12",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-13",
+        "value": 151526,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-14",
+        "value": 159445,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-15",
+        "value": 167364,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-16",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-17",
+        "value": 183202,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-18",
+        "value": 191121,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-19",
+        "value": 199040,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-20",
+        "value": 206959,
+        "coverage": "partial",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-21",
+        "value": 214878,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-22",
+        "value": 222797,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-23",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-24",
+        "value": 238635,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-25",
+        "value": 246554,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-26",
+        "value": 254473,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-27",
+        "value": 262392,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-28",
+        "value": 270311,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-29",
+        "value": null,
+        "coverage": "unavailable",
+        "sourceIds": []
+      },
+      {
+        "day": "2026-08-30",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-08-31",
+        "value": 294068,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-09-01",
+        "value": 301987,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-09-02",
+        "value": 309906,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-09-03",
+        "value": 317825,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-09-04",
+        "value": 325744,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-09-05",
+        "value": 333663,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-09-06",
+        "value": 0,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-09-07",
+        "value": 349501,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-09-08",
+        "value": 357420,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      },
+      {
+        "day": "2026-09-09",
+        "value": 365339,
+        "coverage": "complete",
+        "sourceIds": [
+          "demo-codex"
+        ]
+      }
+    ]
+  },
+  "breakdowns": [
+    {
+      "id": "tools",
+      "title": "Usage by tool",
+      "metric": "tokens",
+      "unit": "tokens",
+      "coverage": "partial",
+      "rows": [
+        {
+          "id": "codex",
+          "name": "Codex",
+          "value": 32525151,
+          "sourceIds": [
+            "demo-codex"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "models",
+      "title": "Usage by model",
+      "metric": "tokens",
+      "unit": "tokens",
+      "coverage": "unavailable",
+      "rows": []
+    },
+    {
+      "id": "projects",
+      "title": "Usage by project",
+      "metric": "tokens",
+      "unit": "tokens",
+      "coverage": "unavailable",
+      "rows": []
+    }
+  ],
+  "quotaAccounts": [
+    {
+      "accountId": "demo-openai-account",
+      "providerId": "openai",
+      "displayName": "OpenAI · Demo account",
+      "planName": "Demo subscription",
+      "bucketScopeId": "demo-openai-account/codex",
+      "sourceId": "demo-codex",
+      "state": "stale",
+      "origin": "push",
+      "observedAt": "2026-09-09T13:00:00Z",
+      "staleAfter": "2026-09-09T13:05:00Z",
+      "windows": [
+        {
+          "id": "short",
+          "label": "5-hour window",
+          "durationMinutes": 300,
+          "usedPercent": 31,
+          "resetAt": "2026-09-09T18:00:00Z"
+        },
+        {
+          "id": "long",
+          "label": "7-day window",
+          "durationMinutes": 10080,
+          "usedPercent": 64,
+          "resetAt": "2026-09-12T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "accountId": "demo-anthropic-account",
+      "providerId": "anthropic",
+      "displayName": "Anthropic · Demo account",
+      "planName": "Demo subscription",
+      "bucketScopeId": "demo-anthropic-account/subscription",
+      "sourceId": "demo-claude",
+      "state": "unavailable",
+      "origin": "session",
+      "observedAt": null,
+      "staleAfter": null,
+      "windows": [
+        {
+          "id": "five_hour",
+          "label": "5-hour window",
+          "durationMinutes": 300,
+          "usedPercent": null,
+          "resetAt": null
+        },
+        {
+          "id": "seven_day",
+          "label": "7-day window",
+          "durationMinutes": 10080,
+          "usedPercent": null,
+          "resetAt": null
+        }
+      ]
+    }
+  ],
+  "insights": [
+    {
+      "id": "coverage",
+      "title": "History is incomplete",
+      "detail": "Unknown days are excluded from activity comparisons. Reconnect or complete the selected import to improve coverage.",
+      "basis": "observed",
+      "sourceIds": [
+        "demo-codex"
+      ]
+    }
+  ]
+}
+

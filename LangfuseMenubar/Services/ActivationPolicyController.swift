@@ -19,14 +19,20 @@ final class NSApplicationActivationPolicyApplicator: ActivationPolicyApplying {
     }
 }
 
-/// Tracks open Settings windows and switches between `.regular` (Dock visible) and `.accessory`.
+/// Tracks open Settings and Insights windows and switches between `.regular`
+/// (Dock visible) and `.accessory`. The Dock icon stays visible while *either*
+/// window family is open: closing Settings must not hide it while Insights
+/// remains open, and vice versa.
 @MainActor
 final class ActivationPolicyController: ObservableObject {
     private var settingsWindowCount = 0
+    private var insightsWindowCount = 0
     private let applicator: ActivationPolicyApplying
 
     /// Exposed for unit tests.
     var openSettingsWindowCount: Int { settingsWindowCount }
+    var openInsightsWindowCount: Int { insightsWindowCount }
+    private var totalOpenWindows: Int { settingsWindowCount + insightsWindowCount }
 
     init(applicator: ActivationPolicyApplying? = nil) {
         self.applicator = applicator ?? NSApplicationActivationPolicyApplicator()
@@ -40,7 +46,22 @@ final class ActivationPolicyController: ObservableObject {
 
     func settingsDidClose() {
         settingsWindowCount = max(0, settingsWindowCount - 1)
-        if settingsWindowCount == 0 {
+        resignRegularIfNoWindowsRemain()
+    }
+
+    func insightsDidOpen() {
+        insightsWindowCount += 1
+        applicator.setActivationPolicy(.regular)
+        applicator.activate(ignoringOtherApps: true)
+    }
+
+    func insightsDidClose() {
+        insightsWindowCount = max(0, insightsWindowCount - 1)
+        resignRegularIfNoWindowsRemain()
+    }
+
+    private func resignRegularIfNoWindowsRemain() {
+        if totalOpenWindows == 0 {
             applicator.setActivationPolicy(.accessory)
         }
     }

@@ -4,11 +4,14 @@ import AppKit
 @main
 struct LangfuseMenubarApp: App {
     @StateObject private var model: AppModel
+    @StateObject private var insightsViewModel: InsightsViewModel
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     init() {
         // `-fixture <name>` launches a demo model with no Keychain, network,
         // notification, or launch-at-login side effects (UI snapshots, QA).
+        // `-insights-demo <complete|partial|disconnected>` pins the Insights
+        // window to a contract fixture with a deterministic clock.
         let args = ProcessInfo.processInfo.arguments
         let initial: AppModel
         if let index = args.firstIndex(of: "-fixture"), index + 1 < args.count {
@@ -17,9 +20,24 @@ struct LangfuseMenubarApp: App {
             initial = AppModel(startsAutomatically: true)
         }
         _model = StateObject(wrappedValue: initial)
+        _insightsViewModel = StateObject(wrappedValue: Self.makeInsightsViewModel(arguments: args))
         appDelegate.onDidBecomeActive = { [initial] in
             initial.reconcileNotificationPermission()
         }
+    }
+
+    /// Until GLM 5.3's production provider ships, the window loads a labeled
+    /// demo fixture. It never fabricates live values.
+    private static func makeInsightsViewModel(arguments: [String]) -> InsightsViewModel {
+        let dataset: InsightsDemoDataset
+        if let index = arguments.firstIndex(of: "-insights-demo"),
+           index + 1 < arguments.count,
+           let named = InsightsDemoDataset(rawValue: arguments[index + 1]) {
+            dataset = named
+        } else {
+            dataset = .complete
+        }
+        return InsightsViewModel(provider: DemoInsightsProvider(dataset: dataset))
     }
 
     var body: some Scene {
@@ -49,6 +67,19 @@ struct LangfuseMenubarApp: App {
                 .environmentObject(model)
                 .environmentObject(appDelegate.activationPolicyController)
         }
+
+        Window("Usage Insights", id: InsightsWindow.sceneID) {
+            InsightsRootView(viewModel: insightsViewModel)
+                .frame(
+                    minWidth: InsightsWindow.minWidth, idealWidth: InsightsWindow.defaultWidth,
+                    minHeight: InsightsWindow.minHeight, idealHeight: InsightsWindow.defaultHeight
+                )
+                .onAppear { appDelegate.activationPolicyController.insightsDidOpen() }
+                .onDisappear { appDelegate.activationPolicyController.insightsDidClose() }
+        }
+        .defaultSize(width: InsightsWindow.defaultWidth, height: InsightsWindow.defaultHeight)
+        .keyboardShortcut("i", modifiers: [.command, .option])
+        .windowToolbarStyle(.unified)
     }
 
     private var nativeMenuBarTitle: String {
@@ -75,7 +106,16 @@ struct LangfuseMenubarApp: App {
     }
 }
 
-/// Keeps the app as a menu-bar agent (no Dock icon) when Settings is closed.
+/// Window geometry + scene identity for the Insights window.
+enum InsightsWindow {
+    static let sceneID = "insights"
+    static let defaultWidth: CGFloat = 1120
+    static let defaultHeight: CGFloat = 780
+    static let minWidth: CGFloat = 900
+    static let minHeight: CGFloat = 640
+}
+
+/// Keeps the app as a menu-bar agent (no Dock icon) when no windows are open.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let activationPolicyController = ActivationPolicyController()
