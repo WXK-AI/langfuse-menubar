@@ -60,6 +60,10 @@ targets:
     platform: macOS
     sources:
       - path: LangfuseMenubarTests
+      # Shared Insights contract fixtures decode in unit tests; the docs files
+      # are copied into the bundle read-only at build time and never modified.
+      - path: docs/insights/fixtures
+        buildPhase: resources
     dependencies:
       - target: LangfuseMenubar
     settings:
