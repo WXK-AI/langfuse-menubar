@@ -59,14 +59,17 @@ enum InsightsSnapshotCodec {
 
     // MARK: - Relational validation
 
-    /// Contract fixture rules beyond structural decoding:
+    /// Contract rules beyond structural decoding:
     /// - unique source IDs; every referenced source ID exists
+    /// - query-filter containment: with a non-empty query sourceIds filter,
+    ///   cards/days/breakdown rows reference only filtered sources
+    /// - heatmap/trend/breakdown source references resolve
+    /// - heatmap/trend metric, unit, and timezone match the query
     /// - heatmap/trend days are contiguous calendar days covering the query
-    /// - card/heatmap/trend use the query's metric consistently where declared
-    /// - unresolved-overlap sources never appear in combined-total cards
-    /// - quota accounts reference existing sources
-    /// - combined totals agree with the sum of per-day heatmap values for the
-    ///   same unit when both are complete
+    /// - unresolved-overlap sources never appear in card source references
+    /// - quota accounts reference existing sources and are unique per group
+    /// - the period-total card agrees with the heatmap sum when both are
+    ///   complete-coverage
     static func validate(_ snapshot: InsightsSnapshot) throws {
         let sourceIds = Set(snapshot.sources.map(\.id))
         guard sourceIds.count == snapshot.sources.count else {
@@ -77,24 +80,95 @@ enum InsightsSnapshotCodec {
         for id in snapshot.query.sourceIds where !sourceIds.contains(id) {
             throw InsightsContractError.invalidSnapshot("Query references unknown source \(id)")
         }
+        let queryFilter = Set(snapshot.query.sourceIds)
 
-        let querySourceFilter = Set(snapshot.query.sourceIds)
         func referencedExist(_ ids: [String], context: String) throws {
             for id in ids where !sourceIds.contains(id) {
                 throw InsightsContractError.invalidSnapshot("\(context) references unknown source \(id)")
             }
         }
+        func withinFilter(_ ids: [String], context: String) throws {
+            guard !queryFilter.isEmpty else { return }
+            for id in ids where !queryFilter.contains(id) {
+                throw InsightsContractError.invalidSnapshot("\(context) references source \(id) outside the query filter")
+            }
+        }
+
+        // Unresolved overlap never enters combined totals; the contract
+        // expects unresolved sources to be visibly excluded, so a card may
+        // not reference them at all.
+        let unresolvedSources = Set(
+            snapshot.sources.filter { $0.overlapPolicy == .unresolved }.map(\.id)
+        )
+
         for card in snapshot.cards {
             try referencedExist(card.sourceIds, context: "Card \(card.id)")
+            try withinFilter(card.sourceIds, context: "Card \(card.id)")
+            for id in card.sourceIds where unresolvedSources.contains(id) {
+                throw InsightsContractError.invalidSnapshot(
+                    "Card \(card.id) references source \(id) whose overlap is unresolved; unresolved measures never enter combined totals"
+                )
+            }
+        }
+        for day in snapshot.heatmap.days {
+            try referencedExist(day.sourceIds, context: "Heatmap day \(day.day)")
+            try withinFilter(day.sourceIds, context: "Heatmap day \(day.day)")
+        }
+        for point in snapshot.trend.days {
+            try referencedExist(point.sourceIds, context: "Trend day \(point.day)")
+            try withinFilter(point.sourceIds, context: "Trend day \(point.day)")
+        }
+        for breakdown in snapshot.breakdowns {
+            for row in breakdown.rows {
+                try referencedExist(row.sourceIds, context: "Breakdown \(breakdown.id) row \(row.id)")
+                try withinFilter(row.sourceIds, context: "Breakdown \(breakdown.id) row \(row.id)")
+            }
         }
         for quota in snapshot.quotaAccounts {
             try referencedExist([quota.sourceId], context: "Quota account \(quota.accountId)")
-            guard sourceIds.contains(quota.sourceId) else {
-                throw InsightsContractError.invalidSnapshot("Quota account \(quota.accountId) references unknown source \(quota.sourceId)")
-            }
+            // Quota accounts are connection state, not query-filtered data:
+            // they may reference sources outside the current filter.
         }
         for insight in snapshot.insights {
             try referencedExist(insight.sourceIds, context: "Insight \(insight.id)")
+        }
+
+        // Metric/unit/timezone consistency with the query.
+        let metricName = snapshot.query.metric.rawValue
+        let expectedUnit = UsageAggregator.contractUnit(for: snapshot.query.metric)
+        guard snapshot.heatmap.metric == metricName else {
+            throw InsightsContractError.invalidSnapshot(
+                "Heatmap metric \(snapshot.heatmap.metric) does not match query metric \(metricName)"
+            )
+        }
+        guard snapshot.heatmap.unit == expectedUnit else {
+            throw InsightsContractError.invalidSnapshot(
+                "Heatmap unit \(snapshot.heatmap.unit.rawValue) is not the unit of metric \(metricName)"
+            )
+        }
+        guard snapshot.heatmap.timeZone == snapshot.query.timeZone else {
+            throw InsightsContractError.invalidSnapshot("Heatmap timezone does not match the query timezone")
+        }
+        guard snapshot.trend.metric == metricName else {
+            throw InsightsContractError.invalidSnapshot(
+                "Trend metric \(snapshot.trend.metric) does not match query metric \(metricName)"
+            )
+        }
+        guard snapshot.trend.unit == expectedUnit else {
+            throw InsightsContractError.invalidSnapshot(
+                "Trend unit \(snapshot.trend.unit.rawValue) is not the unit of metric \(metricName)"
+            )
+        }
+
+        // Trend/heatmap agreement before range validation: a count mismatch
+        // is the more precise diagnosis than a range-span failure.
+        guard snapshot.trend.days.count == snapshot.heatmap.days.count else {
+            throw InsightsContractError.invalidSnapshot("Trend and heatmap cover different day counts")
+        }
+        for (trendDay, heatDay) in zip(snapshot.trend.days, snapshot.heatmap.days) {
+            guard trendDay.day == heatDay.day else {
+                throw InsightsContractError.invalidSnapshot("Trend and heatmap days diverge at \(heatDay.day)")
+            }
         }
 
         // Heatmap/trend: contiguous calendar days in order, within the query range.
@@ -107,6 +181,30 @@ enum InsightsSnapshotCodec {
             let key = [quota.accountId, quota.providerId, quota.bucketScopeId, quota.sourceId].joined(separator: "|")
             guard seenQuota.insert(key).inserted else {
                 throw InsightsContractError.invalidSnapshot("Duplicate quota account group \(key)")
+            }
+        }
+
+        // Total consistency: a complete-coverage period-total card for the
+        // query metric must equal the sum of complete-coverage heatmap values.
+        // (Partial/unavailable periods are exempt — different coverage scopes
+        // cannot be compared.) The period card is identified by id convention
+        // ("period_tokens" or "periodTokens") plus the metric's unit, since
+        // the schema does not declare card ids.
+        let periodCardIds: Set<String> = [
+            "period_" + metricName,
+            "period" + metricName.capitalized,
+        ]
+        if let periodCard = snapshot.cards.first(where: { periodCardIds.contains($0.id) && $0.measure.unit == expectedUnit }),
+           periodCard.measure.coverage == .complete,
+           snapshot.heatmap.days.allSatisfy({ $0.coverage == .complete }) {
+            guard let cardValue = periodCard.measure.value else {
+                throw InsightsContractError.invalidSnapshot("Complete-coverage period card must carry a value")
+            }
+            let daySum = snapshot.heatmap.days.compactMap(\.value).reduce(0, +)
+            guard abs(cardValue - daySum) <= max(1.0, daySum * 1e-9) else {
+                throw InsightsContractError.invalidSnapshot(
+                    "Period card \(periodCard.id) (\(cardValue)) disagrees with the heatmap sum (\(daySum))"
+                )
             }
         }
     }

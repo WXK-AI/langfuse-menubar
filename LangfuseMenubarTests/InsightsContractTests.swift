@@ -190,6 +190,140 @@ final class InsightsContractTests: XCTestCase {
         }
     }
 
+    // MARK: - Expanded relational validation (review follow-up)
+
+    /// Heatmap metric mismatching the query metric is rejected.
+    func testHeatmapMetricMismatchFails() throws {
+        let snapshot = try InsightsSnapshotCodec.decode(try fixtureData("demo.complete"))
+        var bad = snapshot
+        bad.heatmap.metric = "requests"
+        let data = try InsightsSnapshotCodec.makeEncoder().encode(bad)
+        XCTAssertThrowsError(try InsightsSnapshotCodec.decode(data)) { error in
+            guard case InsightsContractError.invalidSnapshot(let detail) = error else {
+                return XCTFail("Expected invalidSnapshot, got \(error)")
+            }
+            XCTAssertTrue(detail.contains("metric"))
+        }
+    }
+
+    /// Heatmap unit inconsistent with the query metric is rejected.
+    func testHeatmapUnitMismatchFails() throws {
+        let snapshot = try InsightsSnapshotCodec.decode(try fixtureData("demo.complete"))
+        var bad = snapshot
+        bad.heatmap.unit = .USD
+        let data = try InsightsSnapshotCodec.makeEncoder().encode(bad)
+        XCTAssertThrowsError(try InsightsSnapshotCodec.decode(data))
+    }
+
+    /// Heatmap timezone must match the query timezone.
+    func testHeatmapTimezoneMismatchFails() throws {
+        let snapshot = try InsightsSnapshotCodec.decode(try fixtureData("demo.complete"))
+        var bad = snapshot
+        bad.heatmap.timeZone = "UTC"
+        let data = try InsightsSnapshotCodec.makeEncoder().encode(bad)
+        XCTAssertThrowsError(try InsightsSnapshotCodec.decode(data))
+    }
+
+    /// A day referencing a source outside the query filter is rejected
+    /// (query-filter containment).
+    func testDaySourceOutsideQueryFilterFails() throws {
+        let snapshot = try InsightsSnapshotCodec.decode(try fixtureData("demo.complete"))
+        var bad = snapshot
+        // The fixture query filters to demo-codex; demo-claude exists but is
+        // outside the filter.
+        bad.heatmap.days[0].sourceIds = ["demo-claude"]
+        let data = try InsightsSnapshotCodec.makeEncoder().encode(bad)
+        XCTAssertThrowsError(try InsightsSnapshotCodec.decode(data)) { error in
+            guard case InsightsContractError.invalidSnapshot(let detail) = error else {
+                return XCTFail("Expected invalidSnapshot, got \(error)")
+            }
+            XCTAssertTrue(detail.contains("outside the query filter"), detail)
+        }
+    }
+
+    /// Breakdown rows must reference existing sources within the filter.
+    func testBreakdownRowSourceReferenceFails() throws {
+        let snapshot = try InsightsSnapshotCodec.decode(try fixtureData("demo.complete"))
+        var bad = snapshot
+        let tools = try XCTUnwrap(bad.breakdowns.first { $0.id == "tools" })
+        var row = try XCTUnwrap(tools.rows.first)
+        row.sourceIds = ["no-such"]
+        bad.breakdowns[0].rows = [row]
+        let data = try InsightsSnapshotCodec.makeEncoder().encode(bad)
+        XCTAssertThrowsError(try InsightsSnapshotCodec.decode(data))
+    }
+
+    /// Trend days must cover exactly the heatmap days.
+    func testTrendHeatmapDayCountMismatchFails() throws {
+        let snapshot = try InsightsSnapshotCodec.decode(try fixtureData("demo.complete"))
+        var bad = snapshot
+        bad.trend.days.removeLast()
+        let data = try InsightsSnapshotCodec.makeEncoder().encode(bad)
+        XCTAssertThrowsError(try InsightsSnapshotCodec.decode(data)) { error in
+            guard case InsightsContractError.invalidSnapshot(let detail) = error else {
+                return XCTFail("Expected invalidSnapshot, got \(error)")
+            }
+            XCTAssertTrue(detail.contains("different day counts"), detail)
+        }
+    }
+
+    /// A card referencing an unresolved-overlap source is rejected: unresolved
+    /// measures never enter combined totals.
+    func testUnresolvedSourceInCardFails() throws {
+        let snapshot = try InsightsSnapshotCodec.decode(try fixtureData("demo.complete"))
+        var bad = snapshot
+        // Clear the query filter so the containment rule does not fire first;
+        // this test targets the unresolved-overlap rule alone.
+        bad.query.sourceIds = []
+        bad.sources.append(InsightsSource(
+            id: "overlap-unknown",
+            displayName: "Overlapping Observer",
+            harnessId: nil,
+            providerId: nil,
+            accountId: nil,
+            state: .collecting,
+            capabilities: [.tokenHistory],
+            collectionStartDay: nil,
+            lastSuccessAt: nil,
+            overlapPolicy: .unresolved,
+            coverageNote: nil
+        ))
+        bad.cards[0].sourceIds = ["overlap-unknown"]
+        let data = try InsightsSnapshotCodec.makeEncoder().encode(bad)
+        XCTAssertThrowsError(try InsightsSnapshotCodec.decode(data)) { error in
+            guard case InsightsContractError.invalidSnapshot(let detail) = error else {
+                return XCTFail("Expected invalidSnapshot, got \(error)")
+            }
+            XCTAssertTrue(detail.contains("unresolved"), detail)
+        }
+    }
+
+    /// A complete-coverage period card disagreeing with the heatmap sum is
+    /// rejected (total consistency).
+    func testPeriodCardHeatmapDisagreementFails() throws {
+        let snapshot = try InsightsSnapshotCodec.decode(try fixtureData("demo.complete"))
+        var bad = snapshot
+        let periodIndex = try XCTUnwrap(bad.cards.firstIndex { $0.id == "periodTokens" })
+        bad.cards[periodIndex].measure.value = bad.cards[periodIndex].measure.value.map { $0 + 1_000 }
+        let data = try InsightsSnapshotCodec.makeEncoder().encode(bad)
+        XCTAssertThrowsError(try InsightsSnapshotCodec.decode(data)) { error in
+            guard case InsightsContractError.invalidSnapshot(let detail) = error else {
+                return XCTFail("Expected invalidSnapshot, got \(error)")
+            }
+            XCTAssertTrue(detail.contains("disagrees with the heatmap sum"), detail)
+        }
+    }
+
+    /// The unsupported-version error text interpolates real values, not a
+    /// literal backslash sequence.
+    func testUnsupportedVersionErrorTextIsInterpolated() {
+        let error = InsightsContractError.unsupportedSchemaVersion(7)
+        let text = error.errorDescription ?? ""
+        XCTAssertTrue(text.contains("7"), "version interpolated: \(text)")
+        XCTAssertFalse(text.contains("\\("), "no literal \\( in: \(text)")
+        XCTAssertTrue(text.contains("1"), "supported version interpolated: \(text)")
+    }
+
     // MARK: - Query validation
 
     func testInvalidQueryDateOrderFails() {

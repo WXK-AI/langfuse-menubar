@@ -5,20 +5,18 @@ import Foundation
 /// re-runs on next open. Unknown *newer* versions (a store written by a later
 /// build) are rejected rather than downgraded.
 ///
-/// Schema (v1):
-/// - `sources` — connector registrations (id, identities, state, capabilities)
-/// - `day_buckets` — provider daily aggregate buckets, upserted by
-///   (source_id, account_id, day); revisions replace, never append.
-/// - `events` — normalized delta events with stable native identity for
-///   deduplication; bounded retention.
-/// - `import_checkpoints` — per-source byte/line offsets so reimport and
-///   rotation never double-count.
-/// - `quota_accounts` / `quota_windows` — account-scoped quota state with
-///   field-wise sparse merge.
-/// - `bucket_metrics` — one row per (bucket, metric key) carrying value, unit,
-///   basis, coverage, and token semantics.
+/// Schema history:
+/// - v1: sources, day_buckets/bucket_metrics keyed by (source_id, account_id,
+///   day) with a nullable account_id, events, import_checkpoints,
+///   quota_accounts/quota_windows.
+/// - v2: day_buckets/bucket_metrics rebuilt with a non-null normalized
+///   `account_key` (empty string for account-less buckets) — SQLite treats
+///   NULLs in a composite primary key as distinct, so v1 uniqueness never
+///   actually held for nil-account buckets. `sources` gains
+///   harness/provider/account display-name and plan columns so full identity
+///   survives a reload.
 enum InsightsMigration {
-    static let currentVersion = 1
+    static let currentVersion = 2
 
     /// Migrate (or create) the database at `db` to `currentVersion`.
     static func migrate(_ db: SQLiteDatabase) throws {
@@ -34,6 +32,9 @@ enum InsightsMigration {
         try db.transaction {
             if version < 1 {
                 try v1(db)
+            }
+            if version < 2 {
+                try v2(db)
             }
             try db.setUserVersion(currentVersion)
         }
@@ -161,5 +162,93 @@ enum InsightsMigration {
                 ON DELETE CASCADE
         );
         """)
+    }
+
+    /// v2: rebuild day_buckets/bucket_metrics with a normalized non-null
+    /// `account_key` (nullable account_id made composite-key uniqueness
+    /// unenforceable in v1), and extend `sources` with identity display fields.
+    /// Data is preserved: v1 rows migrate into the new tables, and duplicate
+    /// rows that v1 tolerated for NULL account ids (NULLs are distinct keys in
+    /// SQLite) collapse to the highest-revision row per (source, account, day).
+    private static func v2(_ db: SQLiteDatabase) throws {
+        // Sources: additive columns only — ALTER TABLE inside the migration
+        // transaction is safe because these columns start NULL.
+        try db.execute("ALTER TABLE sources ADD COLUMN harness_display_name TEXT")
+        try db.execute("ALTER TABLE sources ADD COLUMN provider_display_name TEXT")
+        try db.execute("ALTER TABLE sources ADD COLUMN account_display_name TEXT")
+        try db.execute("ALTER TABLE sources ADD COLUMN account_plan_name TEXT")
+
+        // Rename the old tables out of the way first. RENAMING (rather than
+        // dropping the child early) keeps the FK graph consistent under
+        // foreign_keys=ON, and lets both old tables' data be copied.
+        // Renames also re-point bucket_metrics' FK at day_buckets_old.
+        try db.execute("ALTER TABLE day_buckets RENAME TO day_buckets_old")
+        try db.execute("ALTER TABLE bucket_metrics RENAME TO bucket_metrics_old")
+
+        try db.execute("""
+        CREATE TABLE day_buckets (
+            source_id TEXT NOT NULL,
+            account_key TEXT NOT NULL DEFAULT '',
+            account_id TEXT,
+            day TEXT NOT NULL,
+            bucket_start REAL NOT NULL,
+            bucket_end REAL NOT NULL,
+            bucket_timezone TEXT,
+            revision INTEGER NOT NULL DEFAULT 1,
+            updated_at REAL NOT NULL,
+            PRIMARY KEY (source_id, account_key, day)
+        );
+        """)
+
+        // Deduplicating copy: keep the highest-revision row per normalized
+        // key (tie-break on updated_at, then rowid) — v1 could hold several
+        // NULL-account rows per day, which would silently double-count.
+        try db.execute("""
+        INSERT INTO day_buckets
+            (source_id, account_key, account_id, day, bucket_start, bucket_end, bucket_timezone, revision, updated_at)
+        SELECT b.source_id, IFNULL(b.account_id, ''), b.account_id, b.day,
+               b.bucket_start, b.bucket_end, b.bucket_timezone, b.revision, b.updated_at
+        FROM day_buckets_old b
+        WHERE b.rowid = (
+            SELECT c.rowid FROM day_buckets_old c
+            WHERE c.source_id = b.source_id
+              AND IFNULL(c.account_id, '') = IFNULL(b.account_id, '')
+              AND c.day = b.day
+            ORDER BY c.revision DESC, c.updated_at DESC, c.rowid DESC
+            LIMIT 1
+        )
+        """)
+
+        try db.execute("""
+        CREATE TABLE bucket_metrics (
+            source_id TEXT NOT NULL,
+            account_key TEXT NOT NULL DEFAULT '',
+            day TEXT NOT NULL,
+            metric_key TEXT NOT NULL,
+            value REAL,
+            unit TEXT NOT NULL,
+            basis TEXT NOT NULL,
+            coverage TEXT NOT NULL,
+            observed_at REAL NOT NULL,
+            PRIMARY KEY (source_id, account_key, day, metric_key),
+            FOREIGN KEY (source_id, account_key, day)
+                REFERENCES day_buckets(source_id, account_key, day)
+                ON DELETE CASCADE
+        );
+        """)
+
+        // Metric rows follow their buckets; OR IGNORE collapses v1's duplicate
+        // NULL-account rows (their parents already deduplicated above).
+        try db.execute("""
+        INSERT OR IGNORE INTO bucket_metrics
+            (source_id, account_key, day, metric_key, value, unit, basis, coverage, observed_at)
+        SELECT source_id, IFNULL(account_id, ''), day, metric_key, value, unit, basis, coverage, observed_at
+        FROM bucket_metrics_old
+        """)
+
+        try db.execute("DROP TABLE bucket_metrics_old")
+        try db.execute("DROP TABLE day_buckets_old")
+        try db.execute("CREATE INDEX IF NOT EXISTS idx_day_buckets_day ON day_buckets(day)")
+        try db.execute("CREATE INDEX IF NOT EXISTS idx_bucket_metrics_day ON bucket_metrics(day)")
     }
 }

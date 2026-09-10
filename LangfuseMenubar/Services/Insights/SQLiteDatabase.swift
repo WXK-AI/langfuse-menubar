@@ -221,11 +221,16 @@ final class SQLiteDatabase {
     }
 
     /// User-visible schema version (PRAGMA user_version).
+    /// Steps exactly once: PRAGMA result sets yield one row, and reading a
+    /// column after stepping to SQLITE_DONE returns zero — `stepOnce` is what
+    /// makes this property actually observe the stored version.
     var userVersion: Int {
         get throws {
             let stmt = try prepare("PRAGMA user_version", operation: "readUserVersion")
-            try stmt.run()
-            return stmt.int(0) ?? 0
+            if try stmt.stepOnce() {
+                return stmt.int(0) ?? 0
+            }
+            return 0
         }
     }
 

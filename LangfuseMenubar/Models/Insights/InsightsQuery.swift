@@ -218,7 +218,7 @@ enum InsightsContractError: Error, Equatable, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unsupportedSchemaVersion(let v):
-            return "Unsupported Insights schema version \\(v); this build supports \\(InsightsSnapshot.currentSchemaVersion)."
+            return "Unsupported Insights schema version \(v); this build supports \(InsightsSnapshot.currentSchemaVersion)."
         case .invalidQuery(let d), .invalidMeasure(let d), .invalidSource(let d), .invalidSnapshot(let d):
             return d
         }

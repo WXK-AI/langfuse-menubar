@@ -1,26 +1,45 @@
 import Foundation
 
-/// Pure aggregation over stored day buckets and events into contract-level
-/// heatmap/trend/cards/breakdowns. Timezone-safe: days are keyed by the
-/// provider's bucket day when the bucket's semantics are source-defined, and
-/// by regrouping event timestamps only when original event times exist.
+/// Pure aggregation over stored day buckets into contract-level
+/// heatmap/trend/cards. Timezone-safe: query days come from the reporting
+/// timezone; provider bucket `day` labels are only compared within that same
+/// calendar system, and a bucket whose timezone is unknown stays
+/// source-defined (never relabeled as local time).
+///
+/// Overlap rules (contract): only `primary`-policy sources contribute to
+/// combined totals. `supplemental` sources contribute attribution only — they
+/// never add to day values. `unresolved` overlap is excluded from totals and
+/// reported so the UI can show a coverage explanation; it is never summed
+/// blindly.
 enum UsageAggregator {
+    /// Result of day aggregation over one query.
+    struct AggregatedDays {
+        var heatmap: [HeatmapDay]
+        var trend: [UsageTrendPoint]
+        /// Sources with data in range whose overlap is unresolved (excluded
+        /// from totals; the snapshot should carry a coverage note).
+        var unresolvedSourceIds: Set<String>
+        /// Sources with data in range that are supplemental (attribution only).
+        var supplementalSourceIds: Set<String>
+    }
+
     /// Build heatmap + trend days for the query from stored day buckets.
     ///
-    /// Semantics: a provider day bucket carries its own `day` label and
-    /// timezone. Buckets whose timezone is nil (unknown) remain source-defined:
-    /// they map onto the same calendar day string, and the aggregation notes
-    /// that reaggregation was not performed. Event-level regrouping happens
-    /// only where events exist (not from buckets).
+    /// - Parameters:
+    ///   - now: injected clock — drives the "today" (partial) determination.
+    ///   - sources: registrations supplying each source's overlap policy.
     static func buildDays(
         buckets: [ProviderDayBucket],
         query: InsightsQuery,
-        selectedSources: Set<String>,
-        currentDayPartial: Bool
-    ) -> (heatmap: [HeatmapDay], trend: [UsageTrendPoint]) {
+        sources: [SourceRegistration],
+        now: Date,
+        currentDayPartial: Bool = true
+    ) -> AggregatedDays {
         var calendar = Calendar(identifier: .gregorian)
         calendar.locale = Locale(identifier: "en_US_POSIX")
-        guard let zone = TimeZone(identifier: query.timeZone) else { return ([], []) }
+        guard let zone = TimeZone(identifier: query.timeZone) else {
+            return AggregatedDays(heatmap: [], trend: [], unresolvedSourceIds: [], supplementalSourceIds: [])
+        }
         calendar.timeZone = zone
 
         let dayFormatter = DateFormatter()
@@ -37,82 +56,132 @@ enum UsageAggregator {
             cursor = calendar.date(byAdding: .day, value: 1, to: day)
         }
 
-        // Sum the selected metric per day across primary sources.
-        // Overlap rule: only `primary`-policy sources contribute to combined
-        // totals; supplemental sources contribute attribution only. The
-        // caller resolves policies; here every bucket is presumed primary.
+        let policies: [String: OverlapPolicy] = Dictionary(
+            uniqueKeysWithValues: sources.map { ($0.sourceId, $0.overlapPolicy) }
+        )
+        let queryFilter = Set(query.sourceIds)
+
+        let metricKey = metricKeyFor(query.metric)
+
         var valueByDay: [String: Double] = [:]
-        var sourcesByDay: [String: Set<String>] = [:]
+        var valuedSourcesByDay: [String: Set<String>] = [:]
+        var presentWithoutValueByDay: [String: Set<String>] = [:]
         var coverageByDay: [String: Set<InsightsCoverage>] = [:]
+        var unresolvedSources: Set<String> = []
+        var supplementalSources: Set<String> = []
+        var sourcesWithData = Set<String>()
 
-        let metricKey: UsageMetricKey
-        switch query.metric {
-        case .tokens: metricKey = .totalTokens
-        case .requests: metricKey = .requests
-        case .turns: metricKey = .turns
-        case .sessions: metricKey = .sessions
-        }
-
-        for bucket in buckets where selectedSources.contains(bucket.sourceId) {
-            guard dayStrings.contains(bucket.day) else { continue }
-            guard let measure = bucket.metrics[metricKey], let value = measure.value else {
-                // The bucket exists but this metric is unavailable for it:
-                // mark the day at most partial, never zero.
-                coverageByDay[bucket.day, default: []].insert(.partial)
+        for bucket in buckets {
+            // Query filter: an explicit sourceIds list restricts the query.
+            if !queryFilter.isEmpty, !queryFilter.contains(bucket.sourceId) {
                 continue
             }
-            valueByDay[bucket.day, default: 0] += value
-            sourcesByDay[bucket.day, default: []].insert(bucket.sourceId)
-            coverageByDay[bucket.day, default: []].insert(measure.coverage.contractCoverage)
+            guard dayStrings.contains(bucket.day) else { continue }
+            sourcesWithData.insert(bucket.sourceId)
+            let policy = policies[bucket.sourceId] ?? .unresolved
+
+            // A bucket present without this metric (or with a nil value) is
+            // *unknown for the metric*: it contributes no value. If other
+            // sources valued that day, their day coverage becomes partial;
+            // if nothing valued it, the day is unavailable — never zero.
+            guard let measure = bucket.metrics[metricKey] else {
+                if policy == .primary {
+                    presentWithoutValueByDay[bucket.day, default: []].insert(bucket.sourceId)
+                }
+                continue
+            }
+            switch policy {
+            case .primary:
+                if let value = measure.value {
+                    valueByDay[bucket.day, default: 0] += value
+                    valuedSourcesByDay[bucket.day, default: []].insert(bucket.sourceId)
+                    coverageByDay[bucket.day, default: []].insert(measure.coverage.contractCoverage)
+                } else {
+                    presentWithoutValueByDay[bucket.day, default: []].insert(bucket.sourceId)
+                }
+            case .supplemental:
+                supplementalSources.insert(bucket.sourceId)
+            case .unresolved:
+                unresolvedSources.insert(bucket.sourceId)
+            }
         }
 
-        let todayString = dayFormatter.string(from: Date())
+        let todayString = dayFormatter.string(from: now)
         var heatmap: [HeatmapDay] = []
         var trend: [UsageTrendPoint] = []
         for day in dayStrings {
-            let contributing = sourcesByDay[day] ?? []
-            if contributing.isEmpty {
-                // Unknown for all selected sources: unavailable, null. This
-                // is distinct from a measured zero and never implies absence.
+            let valued = valuedSourcesByDay[day] ?? []
+            if valued.isEmpty {
+                // Unknown for the metric across all contributing sources:
+                // unavailable, null, no contributing sources. Distinct from a
+                // measured zero; never implies absence and never breaks a
+                // streak. (The contract's null/coverage pairing requires
+                // unavailable coverage for null values.)
                 heatmap.append(HeatmapDay(day: day, value: nil, coverage: .unavailable, sourceIds: []))
                 trend.append(UsageTrendPoint(day: day, value: nil, coverage: .unavailable, sourceIds: []))
             } else {
                 let coverages = coverageByDay[day] ?? []
-                // Any partial coverage makes the day partial; the current day
-                // is partial by nature (the day is still running).
-                var coverage: InsightsCoverage = coverages.contains(.partial) || (day == todayString && currentDayPartial)
-                    ? .partial
-                    : .complete
-                if coverages.contains(.unavailable) { coverage = .partial }
+                var coverage: InsightsCoverage = .complete
+                if coverages.contains(.partial) || coverages.contains(.unavailable) {
+                    coverage = .partial
+                }
+                // A source was observed that day but reported no value for
+                // this metric: the day's total is a partial view.
+                if !(presentWithoutValueByDay[day] ?? []).isEmpty {
+                    coverage = .partial
+                }
+                if currentDayPartial, day == todayString, coverage == .complete {
+                    coverage = .partial
+                }
                 let value = valueByDay[day] ?? 0
-                heatmap.append(HeatmapDay(day: day, value: value, coverage: coverage, sourceIds: contributing.sorted()))
-                trend.append(UsageTrendPoint(day: day, value: value, coverage: coverage, sourceIds: contributing.sorted()))
+                heatmap.append(HeatmapDay(day: day, value: value, coverage: coverage, sourceIds: valued.sorted()))
+                trend.append(UsageTrendPoint(day: day, value: value, coverage: coverage, sourceIds: valued.sorted()))
             }
         }
-        return (heatmap, trend)
+        return AggregatedDays(
+            heatmap: heatmap,
+            trend: trend,
+            unresolvedSourceIds: unresolvedSources,
+            supplementalSourceIds: supplementalSources
+        )
     }
 
-    /// Summary cards for a period. Totals are computed from the same merged
-    /// days the heatmap uses, so cards/heatmap/trend agree by construction.
-    /// Current-day values are partial; missing data is unavailable, not zero.
+    /// Summary cards for the period, computed from the same merged days the
+    /// heatmap uses so cards/heatmap/trend agree by construction.
+    ///
+    /// An entirely unknown period (no day has contributing data) yields
+    /// null/unavailable measures — missing data is never rendered as zero.
+    /// - Parameter now: injected clock driving the "today" determination in
+    ///   the query's reporting timezone.
     static func buildCards(
-        heatmapDays: [HeatmapDay],
+        days: AggregatedDays,
         query: InsightsQuery,
         sources: [SourceRegistration],
-        todayCostBasis: InsightsBasis
+        now: Date
     ) -> [InsightsCard] {
-        let primarySourceIds = sources.filter { $0.overlapPolicy == .primary }.map(\.sourceId)
-        let todayString = todayDayString(query: query)
-        let periodValue = heatmapDays.compactMap(\.value).reduce(0, +)
-        let activeDays = heatmapDays.filter { ($0.value ?? 0) > 0 }.count
+        let primarySourceIds = sources
+            .filter { $0.overlapPolicy == .primary }
+            .map(\.sourceId)
+            .filter { query.sourceIds.isEmpty || query.sourceIds.contains($0) }
+
+        let heatmapDays = days.heatmap
+        let todayString = todayDayString(query: query, now: now)
+        let allUnknown = heatmapDays.allSatisfy { $0.coverage == .unavailable }
+        let periodKnown = !allUnknown
+        let periodValue: Double? = periodKnown ? heatmapDays.compactMap(\.value).reduce(0, +) : nil
+        let activeDays: Double? = periodKnown
+            ? Double(heatmapDays.filter { ($0.value ?? 0) > 0 }.count)
+            : nil
+
+        let todayDay = heatmapDays.first { $0.day == todayString }
+        let todayValue: Double? = todayDay?.value
 
         var cards: [InsightsCard] = []
-        let todayDay = heatmapDays.first { $0.day == todayString }
         cards.append(InsightsCard(
             id: "today_" + query.metric.rawValue,
             title: "Today's " + query.metric.rawValue,
             measure: InsightsMeasure(
-                value: todayDay?.value,
+                value: todayValue,
                 unit: contractUnit(for: query.metric),
                 basis: .reported,
                 coverage: todayDay?.coverage ?? .unavailable
@@ -127,26 +196,37 @@ enum UsageAggregator {
                 value: periodValue,
                 unit: contractUnit(for: query.metric),
                 basis: .reported,
-                coverage: heatmapDays.allSatisfy { $0.coverage == .complete } ? .complete : .partial
+                coverage: periodKnown
+                    ? (heatmapDays.allSatisfy { $0.coverage == .complete } ? .complete : .partial)
+                    : .unavailable
             ),
-            sourceIds: primarySourceIds,
+            sourceIds: periodKnown ? primarySourceIds : [],
             detail: nil
         ))
         cards.append(InsightsCard(
             id: "activeDays",
             title: "Observed active days",
             measure: InsightsMeasure(
-                value: Double(activeDays),
+                value: activeDays,
                 unit: .days,
                 basis: .observed,
-                // Active days are only "complete" when every day in the range
-                // was observed (no unavailable days).
-                coverage: heatmapDays.allSatisfy { $0.coverage != .unavailable } ? .complete : .partial
+                coverage: periodKnown
+                    ? (heatmapDays.allSatisfy { $0.coverage != .unavailable } ? .complete : .partial)
+                    : .unavailable
             ),
-            sourceIds: primarySourceIds,
+            sourceIds: periodKnown ? primarySourceIds : [],
             detail: "Days with recorded usage; not a productivity score."
         ))
         return cards
+    }
+
+    static func metricKeyFor(_ metric: InsightsMetric) -> UsageMetricKey {
+        switch metric {
+        case .tokens: return .totalTokens
+        case .requests: return .requests
+        case .turns: return .turns
+        case .sessions: return .sessions
+        }
     }
 
     static func contractUnit(for metric: InsightsMetric) -> InsightsUnit {
@@ -158,7 +238,7 @@ enum UsageAggregator {
         }
     }
 
-    private static func todayDayString(query: InsightsQuery) -> String {
+    private static func todayDayString(query: InsightsQuery, now: Date) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.locale = Locale(identifier: "en_US_POSIX")
         calendar.timeZone = TimeZone(identifier: query.timeZone) ?? .current
@@ -167,6 +247,6 @@ enum UsageAggregator {
         formatter.calendar = calendar
         formatter.timeZone = calendar.timeZone
         formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: Date())
+        return formatter.string(from: now)
     }
 }

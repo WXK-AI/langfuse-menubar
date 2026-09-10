@@ -221,7 +221,56 @@ struct QuotaWindowState: Equatable, Sendable {
     /// Native limit value when reported (nil/0 = unknown).
     var limitNative: Double?
     var resetAt: Date?
+    /// Per-field observation timestamps, surviving reloads. Sparse updates
+    /// touch only the fields they actually carried.
     var lastObservedFieldAt: [String: Date]
+}
+
+/// Tri-state patch value for sparse quota updates: absent fields preserve the
+/// stored value, explicit `.clear` erases it (the source asserted it is now
+/// unknown), `.set` replaces it.
+enum Patched<Value> {
+    /// The observation said nothing about this field: keep the stored value.
+    case absent
+    /// The observation explicitly reported the field as absent/unknown.
+    case clear
+    /// The observation carried a new value.
+    case set(Value)
+
+    var isAbsent: Bool {
+        if case .absent = self { return true }
+        return false
+    }
+}
+
+/// One window's contribution to a quota patch. Fields are tri-state; `id`
+/// identifies the native window the patch targets.
+struct QuotaWindowPatch {
+    var id: String
+    /// Window label; nil preserves the stored label (labels are required and
+    /// never cleared).
+    var label: String?
+    var durationMinutes: Patched<Int>
+    var usedPercent: Patched<Double>
+    var usedNative: Patched<Double>
+    var limitNative: Patched<Double>
+    var resetAt: Patched<Date>
+    /// When each carried field was observed (written into the window's
+    /// per-field timestamp record).
+    var observedAt: Date
+}
+
+/// A sparse quota-account observation. Account-level fields that are nil
+/// preserve stored values; windows merge field-wise per `QuotaWindowPatch`.
+struct QuotaAccountPatch {
+    var account: AccountIdentity
+    var bucketScopeId: String
+    var observingSourceId: String
+    var state: QuotaState
+    var origin: QuotaObservationOrigin
+    var observedAt: Date?
+    var staleAfter: Date?
+    var windows: [QuotaWindowPatch]
 }
 
 /// A connector's connection and capability state as the registry tracks it.
