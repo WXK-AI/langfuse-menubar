@@ -28,6 +28,7 @@ struct PopoverView: View {
             noticeStack
             insightsSection
             heroCard
+            modelsCard
             footer
         }
         .padding(12)
@@ -503,7 +504,7 @@ struct PopoverView: View {
     private var modelsCard: some View {
         let items = model.snapshot.metrics.topModels
         if !items.isEmpty {
-            let shown = Array(items.prefix(3))
+            let shown = Array(items.prefix(2))
             let maxCost = shown.map { $0.cost }.max() ?? 0
             PopoverCard {
                 VStack(alignment: .leading, spacing: 6) {
