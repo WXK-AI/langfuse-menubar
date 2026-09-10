@@ -28,10 +28,12 @@ struct InsightsHeader: View {
 
             // Row 2: query controls
             HStack(alignment: .center, spacing: 10) {
-                Picker("Period", selection: $viewModel.period) {
+                Picker(selection: $viewModel.period) {
                     ForEach(InsightsPeriod.allCases) { period in
                         Text(period.title).tag(period)
                     }
+                } label: {
+                    EmptyView()
                 }
                 .pickerStyle(.segmented)
                 .frame(width: 250)
