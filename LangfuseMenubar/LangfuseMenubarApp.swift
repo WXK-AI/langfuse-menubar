@@ -71,6 +71,7 @@ struct LangfuseMenubarApp: App {
 
         Window("Usage Insights", id: InsightsWindow.sceneID) {
             InsightsRootView(viewModel: insightsViewModel)
+                .environmentObject(model)
                 .frame(
                     minWidth: InsightsWindow.minWidth, idealWidth: InsightsWindow.defaultWidth,
                     minHeight: InsightsWindow.minHeight, idealHeight: InsightsWindow.defaultHeight

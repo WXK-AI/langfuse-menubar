@@ -9,8 +9,9 @@ struct InsightsHeader: View {
     @State private var showingSourceFilter = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .center, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
+            // Row 1: title + freshness + refresh
+            HStack(alignment: .center, spacing: 8) {
                 Text(viewModel.selectedPage.rawValue)
                     .font(.title3.weight(.semibold))
 
@@ -19,34 +20,56 @@ struct InsightsHeader: View {
                         .accessibilityLabel("Demo data")
                 }
 
+                Spacer(minLength: 8)
+
+                lastUpdate
+                refreshButton
+            }
+
+            // Row 2: query controls
+            HStack(alignment: .center, spacing: 10) {
                 Picker("Period", selection: $viewModel.period) {
                     ForEach(InsightsPeriod.allCases) { period in
                         Text(period.title).tag(period)
                     }
                 }
                 .pickerStyle(.segmented)
-                .frame(maxWidth: 200)
+                .frame(width: 250)
                 .accessibilityLabel("Reporting period")
 
-                Picker("Metric", selection: $viewModel.metric) {
-                    ForEach(viewModel.availableMetrics) { metric in
-                        Text(metric.title).tag(metric)
+                Menu {
+                    Picker("Metric", selection: $viewModel.metric) {
+                        ForEach(InsightsMetric.allCases) { metric in
+                            let supported = viewModel.availableMetrics.contains(metric)
+                            Text(metric.title)
+                                .tag(metric)
+                                .selectionDisabled(!supported)
+                        }
                     }
+                    .pickerStyle(.inline)
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(viewModel.metric.title)
+                            .font(.callout)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.primary.opacity(0.06))
+                    )
                 }
-                .pickerStyle(.menu)
+                .menuStyle(.borderlessButton)
                 .fixedSize()
-                .disabled(viewModel.availableMetrics.count <= 1)
-                .accessibilityLabel("Usage metric")
-                .help(viewModel.availableMetrics.isEmpty
-                      ? "No selected source reports a usage metric."
-                      : "Only metrics the selected sources support are listed.")
+                .accessibilityLabel("Usage metric: \(viewModel.metric.title)")
+                .help(metricHelp)
 
                 sourceFilterButton
 
-                Spacer(minLength: 8)
-
-                lastUpdate
-                refreshButton
+                Spacer(minLength: 0)
             }
         }
         .padding(.horizontal, 16)
@@ -102,6 +125,18 @@ struct InsightsHeader: View {
         }
         let count = viewModel.selectedSourceIDs?.count ?? 0
         return count == 0 ? "No sources selected" : "\(count) of \(viewModel.sources.count) sources"
+    }
+
+    private var metricHelp: String {
+        if viewModel.availableMetrics.isEmpty {
+            return "No selected source reports a usage metric."
+        }
+        let unavailable = InsightsMetric.allCases.filter { !viewModel.availableMetrics.contains($0) }
+        if unavailable.isEmpty {
+            return "All metrics are supported by the selected sources."
+        }
+        let names = unavailable.map(\.title).joined(separator: ", ")
+        return "Only metrics the selected sources support are selectable. Not reported: \(names)."
     }
 }
 

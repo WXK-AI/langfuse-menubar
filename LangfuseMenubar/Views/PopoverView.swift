@@ -542,11 +542,13 @@ struct PopoverView: View {
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.tertiary)
                     .frame(width: 9, alignment: .leading)
-                Text(item.name)
+                Text(item.name.isEmpty ? "Unnamed model" : item.name)
                     .font(.callout)
+                    .foregroundStyle(item.name.isEmpty ? .secondary : .primary)
+                    .italic(item.name.isEmpty)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .help(item.name)
+                    .help(item.name.isEmpty ? "Model name not reported" : item.name)
                 Spacer(minLength: 8)
                 Text(model.formatModelCost(item.cost))
                     .font(.callout.weight(.semibold).monospacedDigit())
@@ -573,7 +575,8 @@ struct PopoverView: View {
         .accessibilityLabel(modelRowAccessibilityLabel(index: index, item: item))
     }
 
-    /// "in 12.4K · out 3.1K · 42 obs" — whichever pieces the server provided.
+    /// "in 12.4K · out 3.1K · cache 61% · 42 obs" — whichever pieces the
+    /// server provided.
     private static func usageText(for item: ModelCost) -> String? {
         var parts: [String] = []
         if let input = item.inputTokens {
@@ -581,6 +584,9 @@ struct PopoverView: View {
         }
         if let output = item.outputTokens {
             parts.append("out \(Formatters.formatCompactCount(output))")
+        }
+        if let cacheHit = item.cacheHitRate {
+            parts.append("cache \(Formatters.formatPercent(cacheHit))")
         }
         // Total is redundant next to an in/out split; show it only alone.
         if parts.isEmpty, let total = item.totalTokens {

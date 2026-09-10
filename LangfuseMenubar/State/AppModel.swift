@@ -288,9 +288,9 @@ final class AppModel: ObservableObject {
         )
         result.record(.success(.totals, attemptedAt: now))
         result.topModels = [
-            ModelCost(name: "gpt-4o", cost: 7.20, inputTokens: 820_000, outputTokens: 96_000, totalTokens: 916_000, observationCount: 2_140),
+            ModelCost(name: "claude-opus-4-5", cost: 7.20, inputTokens: 820_000, outputTokens: 96_000, totalTokens: 916_000, observationCount: 2_140, cacheReadTokens: 1_540_000, cacheCreationTokens: 210_000),
             ModelCost(name: "claude-3-5-sonnet", cost: 3.86, inputTokens: 210_000, outputTokens: 64_000, totalTokens: 274_000, observationCount: 1_402),
-            ModelCost(name: "gpt-4o-mini", cost: 1.40, inputTokens: 40_000, outputTokens: 10_000, totalTokens: 50_000, observationCount: 300)
+            ModelCost(name: "gpt-4o-mini", cost: 1.40, inputTokens: 40_000, outputTokens: 10_000, totalTokens: 50_000, observationCount: 300, cacheReadTokens: 12_000, cacheCreationTokens: 4_000)
         ]
         result.record(.success(.models, attemptedAt: now))
         result.health = HealthSample(

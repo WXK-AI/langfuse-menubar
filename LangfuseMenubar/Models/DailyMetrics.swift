@@ -139,6 +139,17 @@ struct ModelCost: Equatable, Sendable, Identifiable {
     var outputTokens: Double? = nil
     var totalTokens: Double? = nil
     var observationCount: Double? = nil
+    /// Prompt-cache reads / creations where the source reports them.
+    var cacheReadTokens: Double? = nil
+    var cacheCreationTokens: Double? = nil
+
+    /// Cache-hit share (reads over total input-side tokens), nil when unknown.
+    var cacheHitRate: Double? {
+        guard let cacheReadTokens else { return nil }
+        let base = (inputTokens ?? 0) + cacheReadTokens + (cacheCreationTokens ?? 0)
+        guard base > 0 else { return nil }
+        return cacheReadTokens / base
+    }
 }
 
 /// One daily total-cost point in the seven-day popover history.
