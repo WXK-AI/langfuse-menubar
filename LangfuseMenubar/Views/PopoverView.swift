@@ -640,90 +640,73 @@ struct PopoverView: View {
 
     private var footer: some View {
         PopoverCard {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    FooterButton(
-                        title: "Refresh",
-                        systemImage: "arrow.clockwise",
-                        help: "Refresh now (⌘R)",
-                        accessibilityText: "Refresh",
-                        shortcut: "r",
-                        isDisabled: isLoading,
-                        action: { model.refresh() }
-                    )
-                    FooterButton(
-                        title: "Insights",
-                        systemImage: "chart.xyaxis.line",
-                        help: "Open Usage Insights (⌥⌘I)",
-                        accessibilityText: "Open Usage Insights",
-                        shortcut: nil,
-                        isDisabled: false,
-                        action: { showInsights() }
-                    )
-                    FooterButton(
-                        title: nil,
-                        systemImage: "safari",
-                        help: "Open Langfuse in your browser",
-                        accessibilityText: "Open Langfuse",
-                        shortcut: nil,
-                        isDisabled: false,
-                        action: { model.openLangfuseInBrowser() }
-                    )
+            HStack(spacing: 6) {
+                FooterButton(
+                    title: "Refresh",
+                    systemImage: "arrow.clockwise",
+                    help: "Refresh now (⌘R)",
+                    accessibilityText: "Refresh",
+                    shortcut: "r",
+                    isDisabled: isLoading,
+                    action: { model.refresh() }
+                )
+                FooterButton(
+                    title: "Insights",
+                    systemImage: "chart.xyaxis.line",
+                    help: "Open Usage Insights (⌥⌘I)",
+                    accessibilityText: "Open Usage Insights",
+                    shortcut: nil,
+                    isDisabled: false,
+                    action: { showInsights() }
+                )
 
-                    Spacer(minLength: 0)
+                Spacer(minLength: 0)
 
-                    FooterButton(
-                        title: nil,
-                        systemImage: "gearshape",
-                        help: "Settings… (⌘,)",
-                        accessibilityText: "Settings",
-                        shortcut: ",",
-                        isDisabled: false,
-                        action: { showSettings() }
-                    )
-                    FooterButton(
-                        title: nil,
-                        systemImage: "power",
-                        help: "Quit (⌘Q)",
-                        accessibilityText: "Quit",
-                        shortcut: "q",
-                        isDisabled: false,
-                        action: { model.quit() }
-                    )
-                }
-
-                // Per-section ages: each value's freshness stays discoverable.
+                // Single freshness readout for the whole panel.
                 TimelineView(.periodic(from: .now, by: 60)) { timeline in
-                    let now = timeline.date
-                    HStack(spacing: 10) {
-                        freshnessItem(title: "Activity", value: model.lastActivityDisplay)
-                        freshnessItem(title: "Refresh", value: model.lastRefreshDisplay)
-                        ForEach(model.sectionFreshness, id: \.label) { entry in
-                            freshnessItem(
-                                title: entry.label,
-                                value: entry.date.map { Formatters.formatRelativeRefresh($0, now: now) } ?? "—"
-                            )
-                        }
-                    }
+                    Text(updatedText(now: timeline.date))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
                 }
+
+                FooterButton(
+                    title: nil,
+                    systemImage: "safari",
+                    help: "Open Langfuse in your browser",
+                    accessibilityText: "Open Langfuse",
+                    shortcut: nil,
+                    isDisabled: false,
+                    action: { model.openLangfuseInBrowser() }
+                )
+                FooterButton(
+                    title: nil,
+                    systemImage: "gearshape",
+                    help: "Settings… (⌘,)",
+                    accessibilityText: "Settings",
+                    shortcut: ",",
+                    isDisabled: false,
+                    action: { showSettings() }
+                )
+                FooterButton(
+                    title: nil,
+                    systemImage: "power",
+                    help: "Quit (⌘Q)",
+                    accessibilityText: "Quit",
+                    shortcut: "q",
+                    isDisabled: false,
+                    action: { model.quit() }
+                )
             }
         }
     }
 
-    private func freshnessItem(title: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(title)
-                .font(.system(size: 8))
-                .foregroundStyle(.tertiary)
-                .lineLimit(1)
-            Text(value)
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+    private func updatedText(now: Date) -> String {
+        let refresh = model.lastRefreshDisplay
+        if refresh == "Never" || refresh == "—" {
+            return "Not updated"
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title): \(value)")
+        return "Updated \(refresh)"
     }
 
     // MARK: - Shared helpers

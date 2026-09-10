@@ -48,37 +48,69 @@ struct ContributionHeatmap: View {
 
     // MARK: - Grid
 
+    /// Weeks shown. The grid stretches to fill the card width; only when the
+    /// range is too long to fit at the minimum cell size does it scroll.
     private var grid: some View {
         let model = HeatmapGridModel(days: viewModel.heatmapDays, timeZone: viewModel.reportingTimeZone)
         let scale = viewModel.heatmapScaleMax
         return HStack(alignment: .top, spacing: 4) {
             weekdayLabels
-            ScrollView(.horizontal) {
-                VStack(alignment: .leading, spacing: 2) {
-                    monthRow(model: model)
-                    HStack(alignment: .top, spacing: InsightsTheme.cellSpacing) {
-                        ForEach(model.weeks) { week in
-                            VStack(spacing: InsightsTheme.cellSpacing) {
-                                ForEach(week.cells) { cell in
-                                    cellView(cell: cell, scale: scale)
-                                }
-                            }
+            GeometryReader { proxy in
+                let cell = cellSize(for: proxy.size.width, weeks: model.weeks.count)
+                let needsScroll = contentWidth(weeks: model.weeks.count, cell: InsightsTheme.cellSize) > proxy.size.width
+                Group {
+                    if needsScroll {
+                        ScrollView(.horizontal) {
+                            gridContent(model: model, scale: scale, cell: InsightsTheme.cellSize)
                         }
+                        .scrollIndicators(.hidden)
+                    } else {
+                        gridContent(model: model, scale: scale, cell: cell)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                .padding(.vertical, 2)
             }
-            .scrollIndicators(.hidden)
         }
     }
 
-    private func monthRow(model: HeatmapGridModel) -> some View {
+    private func gridContent(model: HeatmapGridModel, scale: Double, cell: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            monthRow(model: model, cell: cell)
+            HStack(alignment: .top, spacing: InsightsTheme.cellSpacing) {
+                ForEach(model.weeks) { week in
+                    VStack(spacing: InsightsTheme.cellSpacing) {
+                        ForEach(week.cells) { cellData in
+                            cellView(cell: cellData, scale: scale, size: cell)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func contentWidth(weeks: Int, cell: CGFloat) -> CGFloat {
+        guard weeks > 0 else { return 0 }
+        return CGFloat(weeks) * cell + InsightsTheme.cellSpacing * CGFloat(weeks - 1)
+    }
+
+    /// Largest cell that lets every week fit the width, capped so cells stay
+    /// crisp; the caller switches to scrolling when even the base size overflows.
+    private func cellSize(for width: CGFloat, weeks: Int) -> CGFloat {
+        guard weeks > 0 else { return InsightsTheme.cellSize }
+        let spacing = InsightsTheme.cellSpacing * CGFloat(weeks - 1)
+        let available = width - spacing
+        let fit = floor(available / CGFloat(weeks))
+        return min(max(fit, 9), 16)
+    }
+
+    private func monthRow(model: HeatmapGridModel, cell: CGFloat) -> some View {
         HStack(spacing: InsightsTheme.cellSpacing) {
             ForEach(model.weeks) { week in
                 Text(week.monthLabel ?? "")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .frame(width: InsightsTheme.cellSize, alignment: .leading)
+                    .frame(width: cell, alignment: .leading)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
             }
@@ -102,16 +134,17 @@ struct ContributionHeatmap: View {
     }
 
     @ViewBuilder
-    private func cellView(cell: HeatmapCell, scale: Double) -> some View {
+    private func cellView(cell: HeatmapCell, scale: Double, size: CGFloat) -> some View {
         switch cell {
         case .padding:
             Color.clear
-                .frame(width: InsightsTheme.cellSize, height: InsightsTheme.cellSize)
+                .frame(width: size, height: size)
                 .accessibilityHidden(true)
         case .day(let day):
             HeatmapDayButton(
                 day: day,
                 scaleMax: scale,
+                size: size,
                 isFuture: viewModel.isFutureDay(day.day),
                 isSelected: viewModel.selectedDay == day.day,
                 timeZone: viewModel.reportingTimeZone,
@@ -183,6 +216,7 @@ struct ContributionHeatmap: View {
 struct HeatmapDayButton: View {
     let day: InsightsPreviewDay
     let scaleMax: Double
+    var size: CGFloat = InsightsTheme.cellSize
     let isFuture: Bool
     let isSelected: Bool
     let timeZone: TimeZone
@@ -196,19 +230,19 @@ struct HeatmapDayButton: View {
     var body: some View {
         Button(action: onSelect) {
             ZStack(alignment: .topTrailing) {
-                RoundedRectangle(cornerRadius: InsightsTheme.cellRadius, style: .continuous)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .fill(fill)
                     .overlay(strokeOverlay)
-                    .frame(width: InsightsTheme.cellSize, height: InsightsTheme.cellSize)
+                    .frame(width: size, height: size)
                 if day.coverage == .partial {
-                    PartialCellMark(size: InsightsTheme.cellSize)
+                    PartialCellMark(size: size)
                 }
             }
             .overlay(
-                RoundedRectangle(cornerRadius: InsightsTheme.cellRadius, style: .continuous)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(isSelected ? Color.accentColor : Color.clear, lineWidth: 2)
             )
-            .scaleEffect(isHovered && !isFuture ? 1.25 : 1)
+            .scaleEffect(isHovered && !isFuture ? 1.2 : 1)
         }
         .buttonStyle(.plain)
         .disabled(isFuture)
@@ -234,6 +268,10 @@ struct HeatmapDayButton: View {
             default: break
             }
         }
+    }
+
+    private var cornerRadius: CGFloat {
+        max(2.5, size * 0.28)
     }
 
     private var fill: Color {

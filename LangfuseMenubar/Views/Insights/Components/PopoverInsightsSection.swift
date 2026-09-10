@@ -2,17 +2,11 @@ import SwiftUI
 
 /// Compact contribution heatmap for the menu-bar popover: the trailing weeks
 /// of activity at a glance, plus a one-line usage readout and the account
-/// closest to its limit. Tapping "Open Insights" reveals the full window.
-///
-/// Cells are read-only here (the full interactive grid lives in the window);
-/// the whole section is one accessibility element with a rich label, and the
-/// explicit action opens Insights.
+/// closest to its limit. Cells expand to fill the card width. Tapping "Open"
+/// reveals the full interactive window.
 struct PopoverInsightsSection: View {
     @ObservedObject var viewModel: InsightsViewModel
     let onOpenInsights: () -> Void
-
-    /// Day currently hovered in the strip — drives the detail readout below.
-    @State private var hoveredDay: InsightsPreviewDay?
 
     /// Weeks shown in the compact strip.
     private let weeksToShow = 13
@@ -63,68 +57,39 @@ struct PopoverInsightsSection: View {
 
     // MARK: - Compact heatmap
 
+    /// Cells expand to fill the card width so the strip spans edge to edge.
     private var heatmapStrip: some View {
         let model = HeatmapGridModel(days: viewModel.heatmapDays, timeZone: viewModel.reportingTimeZone)
         let weeks = Array(model.weeks.suffix(weeksToShow))
         let scale = viewModel.heatmapScaleMax
 
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .top, spacing: 2.5) {
-                ForEach(weeks) { week in
-                    VStack(spacing: 2.5) {
-                        ForEach(week.cells) { cell in
-                            stripCell(cell: cell, scale: scale)
-                        }
+        return HStack(alignment: .top, spacing: 3) {
+            ForEach(weeks) { week in
+                VStack(spacing: 3) {
+                    ForEach(week.cells) { cell in
+                        stripCell(cell: cell, scale: scale)
                     }
                 }
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity)
             }
-
-            // Hover detail readout: exact date, value, coverage.
-            Text(hoverReadout)
-                .font(InsightsTheme.monoCompactSmall)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .frame(height: 12)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(stripAccessibility)
-    }
-
-    private var hoverReadout: String {
-        guard let day = hoveredDay else {
-            return "Hover a day for details"
-        }
-        let date = InsightsFormatting.fullDay(day.day, timeZone: viewModel.reportingTimeZone)
-        if let value = day.value {
-            var text = "\(date): \(InsightsFormatting.grouped(value)) \(InsightsFormatting.unitNoun(viewModel.heatmapUnit, value: value))"
-            if day.coverage == .partial { text += " (partial)" }
-            return text
-        }
-        return "\(date): no recorded history"
     }
 
     @ViewBuilder
     private func stripCell(cell: HeatmapCell, scale: Double) -> some View {
         switch cell {
         case .padding:
-            Color.clear.frame(width: InsightsTheme.popoverCellSize, height: InsightsTheme.popoverCellSize)
+            Color.clear.frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
         case .day(let day):
             let isFuture = viewModel.isFutureDay(day.day)
-            let isHovered = hoveredDay?.day == day.day
             RoundedRectangle(cornerRadius: InsightsTheme.popoverCellRadius, style: .continuous)
                 .fill(stripFill(day: day, scale: scale, isFuture: isFuture))
                 .overlay(stripStroke(day: day, isFuture: isFuture))
-                .overlay(
-                    RoundedRectangle(cornerRadius: InsightsTheme.popoverCellRadius, style: .continuous)
-                        .strokeBorder(isHovered ? Color.primary.opacity(0.6) : Color.clear, lineWidth: 1)
-                )
-                .frame(width: InsightsTheme.popoverCellSize, height: InsightsTheme.popoverCellSize)
-                .scaleEffect(isHovered ? 1.2 : 1)
+                .frame(maxWidth: .infinity)
+                .aspectRatio(1, contentMode: .fit)
                 .help(stripTooltip(day: day))
-                .onHover { inside in
-                    hoveredDay = inside ? day : (hoveredDay?.day == day.day ? nil : hoveredDay)
-                }
         }
     }
 
