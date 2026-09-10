@@ -139,6 +139,25 @@ struct ModelCost: Equatable, Sendable, Identifiable {
     var outputTokens: Double? = nil
     var totalTokens: Double? = nil
     var observationCount: Double? = nil
+    /// Prompt-cache reads / creations where the source reports them.
+    var cacheReadTokens: Double? = nil
+    var cacheCreationTokens: Double? = nil
+    /// True only when the backend guarantees the token-category semantics that
+    /// make a derived cache-hit rate meaningful (input, cache-read, and
+    /// cache-creation are mutually exclusive categories of the same prompt).
+    /// Without that guarantee the categories can overlap or use different
+    /// bases, so the UI must not derive a rate.
+    var hasCacheTokenSemantics: Bool = false
+
+    /// Cache-hit share (reads over total input-side tokens). Derived only when
+    /// the backend asserts the token-category semantics; otherwise nil so the
+    /// UI shows "not reported" rather than a misleading number.
+    var cacheHitRate: Double? {
+        guard hasCacheTokenSemantics, let cacheReadTokens else { return nil }
+        let base = (inputTokens ?? 0) + cacheReadTokens + (cacheCreationTokens ?? 0)
+        guard base > 0 else { return nil }
+        return cacheReadTokens / base
+    }
 }
 
 /// One daily total-cost point in the seven-day popover history.
