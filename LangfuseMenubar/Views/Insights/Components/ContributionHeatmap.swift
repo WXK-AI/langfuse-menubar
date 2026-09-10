@@ -51,11 +51,11 @@ struct ContributionHeatmap: View {
     private var grid: some View {
         let model = HeatmapGridModel(days: viewModel.heatmapDays, timeZone: viewModel.reportingTimeZone)
         let scale = viewModel.heatmapScaleMax
-        return VStack(alignment: .leading, spacing: InsightsTheme.cellSpacing) {
-            monthRow(model: model)
-            HStack(alignment: .top, spacing: 4) {
-                weekdayLabels
-                ScrollView(.horizontal) {
+        return HStack(alignment: .top, spacing: 4) {
+            weekdayLabels
+            ScrollView(.horizontal) {
+                VStack(alignment: .leading, spacing: 2) {
+                    monthRow(model: model)
                     HStack(alignment: .top, spacing: InsightsTheme.cellSpacing) {
                         ForEach(model.weeks) { week in
                             VStack(spacing: InsightsTheme.cellSpacing) {
@@ -65,17 +65,15 @@ struct ContributionHeatmap: View {
                             }
                         }
                     }
-                    .padding(.vertical, 2)
                 }
-                .scrollIndicators(.hidden)
+                .padding(.vertical, 2)
             }
+            .scrollIndicators(.hidden)
         }
     }
 
     private func monthRow(model: HeatmapGridModel) -> some View {
         HStack(spacing: InsightsTheme.cellSpacing) {
-            // Gutter aligning labels with the weekday column.
-            Color.clear.frame(width: 22, height: 1)
             ForEach(model.weeks) { week in
                 Text(week.monthLabel ?? "")
                     .font(.caption2)
@@ -89,6 +87,10 @@ struct ContributionHeatmap: View {
 
     private var weekdayLabels: some View {
         VStack(spacing: InsightsTheme.cellSpacing) {
+            // Spacer matching the month-label row so rows align with columns.
+            Text(" ")
+                .font(.caption2)
+                .frame(height: 14)
             ForEach(0..<7, id: \.self) { row in
                 Text(row == 1 ? "M" : row == 3 ? "W" : row == 5 ? "F" : "")
                     .font(.system(size: 8))

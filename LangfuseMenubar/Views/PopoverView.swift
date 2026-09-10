@@ -12,6 +12,9 @@ struct PopoverView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
+    /// Shared Insights view model, injected at the scene root so the popover
+    /// heatmap and the full window stay in sync.
+    @EnvironmentObject private var insightsViewModel: InsightsViewModel
 
     /// Day currently hovered in the seven-day chart (drives the chart readout).
     @State private var hoveredDay: Date?
@@ -29,6 +32,7 @@ struct PopoverView: View {
                     Divider()
                     metricsCard
                     topModelsCard
+                    insightsSection
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -45,6 +49,18 @@ struct PopoverView: View {
                 showSettings()
             }
         }
+    }
+
+    /// Compact Insights heatmap + readout, shown on a single click of the
+    /// menu-bar icon. Rendered only when the shared view model is present.
+    @ViewBuilder
+    private var insightsSection: some View {
+        PopoverInsightsSection(viewModel: insightsViewModel, onOpenInsights: showInsights)
+            .task {
+                if insightsViewModel.snapshot == nil {
+                    await insightsViewModel.loadInitial()
+                }
+            }
     }
 
     /// Cap the variable-height details area to the visible screen so the header,

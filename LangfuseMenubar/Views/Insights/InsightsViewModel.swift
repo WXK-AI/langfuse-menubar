@@ -129,8 +129,9 @@ final class InsightsViewModel: ObservableObject {
 
     let provider: InsightsProviding
 
-    /// Clock used for freshness/reset/future-day logic. Demo mode pins this to
-    /// the fixture's `generatedAt` so quota states stay stable in screenshots.
+    /// Clock used for freshness/reset/future-day logic and the reporting-day
+    /// range. Demo mode pins this to the fixture's `generatedAt` so quota
+    /// states and the visible period stay stable in screenshots.
     private var clock: any AppClock
 
     /// Calendar used for the reporting window. The contract carries an IANA
@@ -144,6 +145,11 @@ final class InsightsViewModel: ObservableObject {
         self.provider = provider
         self.clock = clock
         self.reportingTimeZone = timeZone
+        // Demo providers pin their clock up-front so the initial query range
+        // is computed against the fixture's reporting day, not wall time.
+        if let demo = provider as? DemoInsightsProvider, let generatedAt = demo.prewarmedGeneratedAt {
+            self.clock = FixedInsightsClock(fixed: generatedAt)
+        }
     }
 
     var now: Date { clock.now() }

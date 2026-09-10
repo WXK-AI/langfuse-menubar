@@ -44,6 +44,7 @@ struct LangfuseMenubarApp: App {
         MenuBarExtra {
             PopoverView()
                 .environmentObject(model)
+                .environmentObject(insightsViewModel)
         } label: {
             if model.menuBarMetric == .icon {
                 Image("MenuBarIcon")

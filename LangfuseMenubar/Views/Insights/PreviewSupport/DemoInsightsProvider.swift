@@ -44,8 +44,13 @@ final class DemoInsightsProvider: InsightsProviding {
     private let dataset: InsightsDemoDataset
     private var base: InsightsPreviewSnapshot?
 
+    /// The fixture's publication time, decoded eagerly so the view model can
+    /// pin its demo clock before computing the initial reporting range.
+    let prewarmedGeneratedAt: Date?
+
     init(dataset: InsightsDemoDataset) {
         self.dataset = dataset
+        self.prewarmedGeneratedAt = (try? Self.loadFixture(dataset))?.generatedAt
     }
 
     func load(query: InsightsPreviewQuery) async {
@@ -89,7 +94,11 @@ final class DemoInsightsProvider: InsightsProviding {
     /// - A metric the selected sources cannot supply yields null-valued days
     ///   with unavailable coverage and unavailable cards.
     static func slice(_ base: InsightsPreviewSnapshot, query: InsightsPreviewQuery) -> InsightsPreviewSnapshot {
-        let selectedSources = base.sources.filter { query.sourceIds.contains($0.id) }
+        // An empty sourceIds means the UI hasn't restricted the query (the
+        // contract's "all sources" case); treat it as the full set.
+        let selectedSources = query.sourceIds.isEmpty
+            ? base.sources
+            : base.sources.filter { query.sourceIds.contains($0.id) }
         let selectedIDs = Set(selectedSources.map(\.id))
 
         func sliceDay(_ day: InsightsPreviewDay) -> InsightsPreviewDay {

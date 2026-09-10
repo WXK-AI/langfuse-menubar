@@ -12,16 +12,17 @@ struct InsightsCard<Content: View>: View {
 
     var body: some View {
         content
-            .padding(12)
+            .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: InsightsTheme.cardRadius, style: .continuous)
-                    .fill(Color(nsColor: .controlBackgroundColor))
+                    .fill(.regularMaterial)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: InsightsTheme.cardRadius, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(reduceTransparency ? 0.35 : 0.08), lineWidth: 1)
+                    .strokeBorder(Color.primary.opacity(reduceTransparency ? 0.30 : 0.07), lineWidth: 1)
             )
+            .shadow(color: .black.opacity(reduceTransparency ? 0 : 0.05), radius: 6, y: 2)
     }
 }
 
