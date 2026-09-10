@@ -6,10 +6,11 @@ import Charts
 /// marked and centers the visible window.
 struct UsageTrendChart: View {
     @ObservedObject var viewModel: InsightsViewModel
+    var chartHeight: CGFloat = 120
 
     var body: some View {
         InsightsCard {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Daily trend")
                         .font(.callout.weight(.semibold))
@@ -77,7 +78,7 @@ struct UsageTrendChart: View {
             }
         }
         .chartYScale(domain: 0...max(1, yMax))
-        .frame(height: 150)
+        .frame(height: chartHeight)
         .accessibilityLabel(chartAccessibility)
     }
 

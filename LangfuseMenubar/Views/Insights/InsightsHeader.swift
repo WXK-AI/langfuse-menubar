@@ -9,30 +9,23 @@ struct InsightsHeader: View {
     @State private var showingSourceFilter = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 10) {
                 Text(viewModel.selectedPage.rawValue)
-                    .font(.title2.weight(.semibold))
+                    .font(.title3.weight(.semibold))
 
                 if viewModel.isDemo {
                     InsightsTag(text: "Demo", systemImage: "theatermasks.fill", tint: .orange)
                         .accessibilityLabel("Demo data")
                 }
 
-                Spacer(minLength: 8)
-
-                lastUpdate
-                refreshButton
-            }
-
-            HStack(spacing: 10) {
                 Picker("Period", selection: $viewModel.period) {
                     ForEach(InsightsPeriod.allCases) { period in
                         Text(period.title).tag(period)
                     }
                 }
                 .pickerStyle(.segmented)
-                .frame(maxWidth: 240)
+                .frame(maxWidth: 200)
                 .accessibilityLabel("Reporting period")
 
                 Picker("Metric", selection: $viewModel.metric) {
@@ -50,11 +43,14 @@ struct InsightsHeader: View {
 
                 sourceFilterButton
 
-                Spacer(minLength: 0)
+                Spacer(minLength: 8)
+
+                lastUpdate
+                refreshButton
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
     }
 
     private var lastUpdate: some View {
