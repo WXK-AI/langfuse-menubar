@@ -116,6 +116,14 @@ struct InsightsCard: Equatable, Sendable, Codable {
     var sourceIds: [String]
     var detail: String?
 
+    init(id: String, title: String, measure: InsightsMeasure, sourceIds: [String], detail: String?) {
+        self.id = id
+        self.title = title
+        self.measure = measure
+        self.sourceIds = sourceIds
+        self.detail = detail
+    }
+
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)
