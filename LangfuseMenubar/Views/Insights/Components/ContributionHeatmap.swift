@@ -48,33 +48,23 @@ struct ContributionHeatmap: View {
 
     // MARK: - Grid
 
-    /// Weeks shown. The grid stretches to fill the card width; only when the
-    /// range is too long to fit at the minimum cell size does it scroll.
+    /// The grid sizes to its content at the natural cell size; the card gives
+    /// it room. Only when the range is too long for the width does it scroll.
     private var grid: some View {
         let model = HeatmapGridModel(days: viewModel.heatmapDays, timeZone: viewModel.reportingTimeZone)
         let scale = viewModel.heatmapScaleMax
+        let cell = InsightsTheme.cellSize
         return HStack(alignment: .top, spacing: 4) {
-            weekdayLabels
-            GeometryReader { proxy in
-                let cell = cellSize(for: proxy.size.width, weeks: model.weeks.count)
-                let needsScroll = contentWidth(weeks: model.weeks.count, cell: InsightsTheme.cellSize) > proxy.size.width
-                Group {
-                    if needsScroll {
-                        ScrollView(.horizontal) {
-                            gridContent(model: model, scale: scale, cell: InsightsTheme.cellSize)
-                        }
-                        .scrollIndicators(.hidden)
-                    } else {
-                        gridContent(model: model, scale: scale, cell: cell)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
+            weekdayLabels(cell: cell)
+            ScrollView(.horizontal) {
+                gridContent(model: model, scale: scale, cell: cell)
             }
+            .scrollIndicators(.hidden)
         }
     }
 
     private func gridContent(model: HeatmapGridModel, scale: Double, cell: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 3) {
             monthRow(model: model, cell: cell)
             HStack(alignment: .top, spacing: InsightsTheme.cellSpacing) {
                 ForEach(model.weeks) { week in
@@ -89,45 +79,37 @@ struct ContributionHeatmap: View {
         .padding(.vertical, 2)
     }
 
-    private func contentWidth(weeks: Int, cell: CGFloat) -> CGFloat {
-        guard weeks > 0 else { return 0 }
-        return CGFloat(weeks) * cell + InsightsTheme.cellSpacing * CGFloat(weeks - 1)
-    }
-
-    /// Largest cell that lets every week fit the width, capped so cells stay
-    /// crisp; the caller switches to scrolling when even the base size overflows.
-    private func cellSize(for width: CGFloat, weeks: Int) -> CGFloat {
-        guard weeks > 0 else { return InsightsTheme.cellSize }
-        let spacing = InsightsTheme.cellSpacing * CGFloat(weeks - 1)
-        let available = width - spacing
-        let fit = floor(available / CGFloat(weeks))
-        return min(max(fit, 9), 16)
-    }
-
     private func monthRow(model: HeatmapGridModel, cell: CGFloat) -> some View {
-        HStack(spacing: InsightsTheme.cellSpacing) {
+        // Continuous canvas: each label sits at its week's x-offset and may use
+        // its natural width, so labels never truncate to "A…".
+        let stride = cell + InsightsTheme.cellSpacing
+        let totalWidth = CGFloat(model.weeks.count) * stride
+        return ZStack(alignment: .topLeading) {
+            Color.clear.frame(width: totalWidth, height: 14)
             ForEach(model.weeks) { week in
-                Text(week.monthLabel ?? "")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .frame(width: cell, alignment: .leading)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                if let label = week.monthLabel {
+                    Text(label)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                        .offset(x: CGFloat(week.id) * stride)
+                }
             }
         }
+        .frame(height: 14)
     }
 
-    private var weekdayLabels: some View {
+    private func weekdayLabels(cell: CGFloat) -> some View {
         VStack(spacing: InsightsTheme.cellSpacing) {
             // Spacer matching the month-label row so rows align with columns.
             Text(" ")
                 .font(.caption2)
                 .frame(height: 14)
             ForEach(0..<7, id: \.self) { row in
-                Text(row == 1 ? "M" : row == 3 ? "W" : row == 5 ? "F" : "")
+                Text(row == 1 ? "Mon" : row == 3 ? "Wed" : row == 5 ? "Fri" : "")
                     .font(.system(size: 8))
                     .foregroundStyle(.tertiary)
-                    .frame(width: 22, height: InsightsTheme.cellSize, alignment: .leading)
+                    .frame(width: 22, height: cell, alignment: .leading)
             }
         }
         .accessibilityHidden(true)

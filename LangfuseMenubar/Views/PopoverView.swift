@@ -19,41 +19,25 @@ struct PopoverView: View {
     /// Day currently hovered in the seven-day chart (drives the chart readout).
     @State private var hoveredDay: Date?
 
-    private static let popoverWidth: CGFloat = 320
+    private static let popoverWidth: CGFloat = 380
     private static let chartHeight: CGFloat = 42
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
             noticeStack
-            ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: 10) {
-                    heroCard
-                    quickStatsCard
-                    modelsCard
-                    insightsSection
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .scrollIndicators(.automatic)
+            insightsSection
+            heroCard
             footer
         }
         .padding(12)
         .frame(width: Self.popoverWidth)
-        .frame(maxHeight: Self.popoverMaxHeight)
         .background(.regularMaterial)
         .onAppear {
             if !model.hasCompletedOnboarding {
                 showSettings()
             }
         }
-    }
-
-    /// Cap the popover to the visible screen so it never runs off the edge;
-    /// on a normal display everything fits without scrolling.
-    private static var popoverMaxHeight: CGFloat {
-        let visible = NSScreen.main?.visibleFrame.height ?? 800
-        return max(520, visible - 32)
     }
 
     /// Compact Insights heatmap + readout, shown on a single click of the
@@ -197,56 +181,90 @@ struct PopoverView: View {
         return names
     }
 
-    // MARK: - Hero (today's cost + budget + seven-day history)
+    // MARK: - Langfuse activity (hero + stats in one card)
 
     private var heroCard: some View {
         let warnings = model.thresholdWarnings
         return PopoverCard {
             VStack(alignment: .leading, spacing: 8) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Today's cost")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(model.costDisplay)
-                            .font(.system(size: 26, weight: .semibold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(warnings.costBreached ? Color.orange : Color.primary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.6)
-
-                        if model.isTodayEmpty {
-                            Text("No usage yet today")
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
-                        } else if let delta = deltaVsYesterday {
-                            HStack(spacing: 3) {
-                                Image(systemName: delta.symbol)
-                                    .font(.system(size: 9, weight: .bold))
-                                Text(delta.text)
-                                    .font(.caption2)
-                            }
+                // Cost row
+                HStack(alignment: .center, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Today's cost")
+                            .font(.caption)
                             .foregroundStyle(.secondary)
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(model.costDisplay)
+                                .font(.system(size: 20, weight: .semibold, design: .rounded).monospacedDigit())
+                                .foregroundStyle(warnings.costBreached ? Color.orange : Color.primary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.6)
+                            if model.isTodayEmpty {
+                                Text("No usage yet")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            } else if let delta = deltaVsYesterday {
+                                HStack(spacing: 3) {
+                                    Image(systemName: delta.symbol)
+                                        .font(.system(size: 8, weight: .bold))
+                                    Text(delta.text)
+                                        .font(.caption2)
+                                }
+                                .foregroundStyle(.secondary)
+                            }
                         }
+                    }
+                    Spacer(minLength: 4)
+                    if let fraction = budgetFraction {
+                        BudgetBar(
+                            fraction: fraction,
+                            breached: warnings.costBreached,
+                            limitText: budgetLimitText,
+                            remainingText: budgetRemainingText
+                        )
+                        .frame(width: 80)
                     }
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(heroAccessibilityLabel(breached: warnings.costBreached))
 
-                if let fraction = budgetFraction {
-                    BudgetBar(
-                        fraction: fraction,
-                        breached: warnings.costBreached,
-                        limitText: budgetLimitText,
-                        remainingText: budgetRemainingText
-                    )
-                }
+                Divider()
 
-                if !model.snapshot.metrics.sparkline.isEmpty {
-                    sparklineSection
+                // Inline stats row
+                HStack(spacing: 0) {
+                    langfuseStat(title: "Tokens", value: model.tokensDisplay)
+                    langfuseStat(title: "Obs", value: model.observationsDisplay)
+                    langfuseStat(title: "Errors", value: model.errorCountDisplay, tint: model.hasErrors ? .red : nil)
+                    langfuseStat(title: "Avg", value: model.avgLatencyDisplay)
+                    langfuseStat(title: "P95", value: model.p95LatencyDisplay, warning: warnings.p95Breached)
+                    langfuseStat(title: "Err rate", value: model.errorRateDisplay, warning: warnings.errorRateBreached)
                 }
             }
         }
+    }
+
+    private func langfuseStat(title: String, value: String, tint: Color? = nil, warning: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 3) {
+                Text(title)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                if warning {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 6))
+                        .foregroundStyle(.orange)
+                        .accessibilityLabel("Above threshold")
+                }
+            }
+            Text(value)
+                .font(InsightsTheme.monoCompact)
+                .foregroundStyle(tint ?? (warning ? .orange : .primary))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title): \(value)\(warning ? ", above threshold" : "")")
     }
 
     private func heroAccessibilityLabel(breached: Bool) -> String {
@@ -463,56 +481,6 @@ struct PopoverView: View {
         return label
     }
 
-    // MARK: - Quick stats grid
-
-    private var quickStatsCard: some View {
-        let warnings = model.thresholdWarnings
-        return PopoverCard {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Activity")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                    statTile(title: "Tokens", value: model.tokensDisplay)
-                    statTile(title: "Observations", value: model.observationsDisplay)
-                    statTile(title: "Errors", value: model.errorCountDisplay, tint: model.hasErrors ? .red : nil)
-                    statTile(title: "Avg latency", value: model.avgLatencyDisplay)
-                    statTile(title: "P95 latency", value: model.p95LatencyDisplay, warning: warnings.p95Breached, target: p95TargetText)
-                    statTile(title: "Error rate", value: model.errorRateDisplay, warning: warnings.errorRateBreached, target: errorRateTargetText)
-                }
-            }
-        }
-    }
-
-    private func statTile(title: String, value: String, tint: Color? = nil, warning: Bool = false, target: String? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
-                Text(title)
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                if warning {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 7))
-                        .foregroundStyle(.orange)
-                        .accessibilityLabel("Above threshold")
-                }
-            }
-            Text(value)
-                .font(InsightsTheme.monoCompact)
-                .foregroundStyle(tint ?? (warning ? .orange : .primary))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            if let target {
-                Text(target)
-                    .font(.system(size: 9))
-                    .foregroundStyle(.tertiary)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title): \(value)\(warning ? ", above threshold" : "")")
-    }
-
     private var p95TargetText: String? {
         model.p95LatencyWarningMs.map { "target \(Formatters.formatLatencyMs($0))" }
     }
@@ -640,9 +608,9 @@ struct PopoverView: View {
 
     private var footer: some View {
         PopoverCard {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 FooterButton(
-                    title: "Refresh",
+                    title: nil,
                     systemImage: "arrow.clockwise",
                     help: "Refresh now (⌘R)",
                     accessibilityText: "Refresh",
@@ -651,7 +619,7 @@ struct PopoverView: View {
                     action: { model.refresh() }
                 )
                 FooterButton(
-                    title: "Insights",
+                    title: nil,
                     systemImage: "chart.xyaxis.line",
                     help: "Open Usage Insights (⌥⌘I)",
                     accessibilityText: "Open Usage Insights",
@@ -669,6 +637,8 @@ struct PopoverView: View {
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
                 }
+
+                Spacer(minLength: 0)
 
                 FooterButton(
                     title: nil,
